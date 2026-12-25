@@ -8,7 +8,12 @@ const ROOT = path.join(__dirname, '..', '..');
 // The file in assets/js that defines each global.
 const FILES = {
   Settings: 'settings.js',
+  SvgDoc: 'svg-doc.js',
+  SvgGeom: 'svg-geom.js',
+  SvgRead: 'svg-read.js',
+  SvgWrite: 'svg-write.js',
   Theme: 'theme.js',
+  Xml: 'xml.js',
 };
 
 // Runs page scripts together, the way <script> tags share globals, and returns
@@ -20,6 +25,9 @@ function loadScripts(names, { window = {}, document = {} } = {}) {
   return new Function('window', 'document', `${source}\nreturn { ${names.join(', ')} };`)(window, document);
 }
 
+// The modules of the drawing, which need no page.
+const loadDrawing = () => loadScripts(['SvgGeom', 'SvgDoc', 'SvgWrite', 'Xml', 'SvgRead']);
+
 function fakeStorage(initial = {}) {
   const items = new Map(Object.entries(initial));
   return {
@@ -30,4 +38,4 @@ function fakeStorage(initial = {}) {
   };
 }
 
-module.exports = { ROOT, loadScripts, fakeStorage };
+module.exports = { ROOT, loadScripts, loadDrawing, fakeStorage };

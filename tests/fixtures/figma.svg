@@ -1,0 +1,17 @@
+<svg width="120" height="64" viewBox="0 0 120 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1_2)">
+<rect width="120" height="64" rx="12" fill="#F5F5F5"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M20 12C28.8366 12 36 19.1634 36 28C36 36.8366 28.8366 44 20 44ZM20 20V36H28V20H20Z" fill="url(#paint0_linear_1_2)"/>
+<circle cx="80" cy="32" r="15.5" stroke="black" stroke-opacity="0.4"/>
+<text fill="white" fill-opacity="0.9" xml:space="preserve" style="white-space: pre" font-family="Inter" font-size="14" font-weight="600" letter-spacing="0em"><tspan x="52" y="37.0909">Save &amp; go</tspan></text>
+</g>
+<defs>
+<linearGradient id="paint0_linear_1_2" x1="20" y1="12" x2="20" y2="44" gradientUnits="userSpaceOnUse">
+<stop stop-color="#0D99FF"/>
+<stop offset="1" stop-color="#9747FF" stop-opacity="0.5"/>
+</linearGradient>
+<clipPath id="clip0_1_2">
+<rect width="120" height="64" fill="white"/>
+</clipPath>
+</defs>
+</svg>
