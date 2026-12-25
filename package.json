@@ -1,0 +1,22 @@
+{
+  "name": "svgstudio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An SVG editor and generator that runs entirely in the browser",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"tests/unit/**/*.test.js\"",
+    "test:slow": "node --test \"tests/slow/**/*.test.js\"",
+    "test:browser": "playwright test",
+    "test:browser:chromium": "playwright test --project=chromium",
+    "test:browser:firefox": "playwright test --project=firefox",
+    "serve": "node tools/serve.js",
+    "screenshots": "node tools/screenshots.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}
