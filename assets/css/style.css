@@ -1,0 +1,213 @@
+/* SVGStudio layout. Components shared with Text Diff and RegexLab (header,
+ * theme switch) have the same rules there. Colors come from tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The hidden attribute always wins over display rules below. */
+[hidden] {
+  display: none !important;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  /* Clear of a notch and of the bar at the bottom of the screen. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 1.25rem;
+}
+
+/* Focused only by the skip link, to move the reading position. */
+main:focus {
+  outline: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--selected-bg);
+  color: var(--selected-text);
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 20;
+  padding: 0.5rem 0.75rem;
+  background: var(--primary-bg);
+  color: var(--primary-text);
+  border-radius: 0.375rem;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ===== Header ===== */
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.logo {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--text);
+}
+
+.logo-lines {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.site-title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--chip-bg);
+  color: var(--text-muted);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}
+
+.pill svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* Theme switch: three icon buttons, the active one filled. */
+.theme-switch {
+  display: inline-flex;
+  gap: 0.125rem;
+  padding: 0.25rem;
+  background: var(--seg-bg);
+  border-radius: 0.75rem;
+}
+
+.theme-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.theme-switch button:hover {
+  background: var(--button-hover);
+}
+
+.theme-switch button[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--selected-text);
+}
+
+.theme-switch svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* ===== Phones ===== */
+@media (max-width: 40rem) {
+  .site-header {
+    flex-wrap: nowrap;
+    padding: 0.5rem 1rem;
+  }
+
+  .theme-switch {
+    flex-shrink: 0;
+  }
+
+  .theme-switch button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Forced colors drop custom backgrounds; keep the chosen button filled. */
+@media (forced-colors: active) {
+  .theme-switch button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* Short motion only; none when reduced motion is asked for. */
+.theme-switch button {
+  transition: background-color 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
