@@ -29,6 +29,8 @@ async function main() {
             await more.click();
             await page.getByRole('button', { name: `${name} theme` }).click();
             if (!isMenuOpen) await more.click();
+            // The menu took the focus, which hides them.
+            if (state === '-gradient') await page.getByRole('button', { name: 'Handles', exact: true }).click();
             const file = path.join(OUTPUT, `${size}${state}-${name.toLowerCase()}.png`);
             await page.screenshot({ path: file, animations: 'disabled' });
             console.log(file);
