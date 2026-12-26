@@ -142,6 +142,77 @@ test('reports what was skipped', () => {
   assert.equal(read(wrap('<rect/>')).summary, '');
 });
 
+// ===== Style sheets =====
+
+const styled = (css, content) => read(wrap(`<style>${css}</style>${content}`));
+const fills = (css, content) => styled(css, content).doc.children.map(({ fill }) => fill);
+
+test('orders attributes, style sheets and style attributes as CSS does', () => {
+  const [red, lime, blue] = ['#ff0000', '#00ff00', '#0000ff'];
+  for (const [css, content, expected] of [
+    ['.a{fill:lime}', '<rect class="a" fill="red"/>', lime],
+    ['rect{fill:lime}', '<rect fill="red"/>', lime],
+    ['#x{fill:lime}', '<rect id="x" class="a" style="fill:blue"/>', blue],
+    ['#x{fill:blue} .a{fill:lime} rect{fill:red}', '<rect id="x" class="a"/>', blue],
+    ['.a{fill:lime} rect{fill:red}', '<rect class="a"/>', lime],
+    ['.b{fill:red} .a{fill:lime}', '<rect class="a b"/>', lime],
+    ['.a{fill:lime} .b{fill:red} .a{stroke:blue}', '<rect class="a b"/>', red],
+    ['.a{fill:red;fill:lime}', '<rect class="a"/>', lime],
+    ['.a{fill:lime !important} #x{fill:red}', '<rect id="x" class="a" style="fill:blue"/>', lime],
+    ['.a{fill:lime!important}', '<rect class="a" style="fill:blue ! important"/>', blue],
+    ['.a{fill:lime;fill:color(display-p3 0 1 0)}', '<rect class="a"/>', lime],
+    ['.a{fill:nonsense}', '<rect class="a" fill="lime"/>', lime],
+    ['.a{fill:inherit}', '<rect class="a" fill="red"/>', '#000000'],
+    ['.A{fill:red} Rect{fill:red}', '<rect class="a"/>', '#000000'],
+  ]) {
+    assert.deepEqual(fills(css, content), [expected], `${css} ${content}`);
+  }
+});
+
+test('passes what a style sheet sets on to children, but weaker than their own', () => {
+  const { doc } = styled('g{fill:red;opacity:.5} .in{fill:lime} tspan{font-weight:bold} stop{stop-color:blue}', `
+    <g><rect/><rect fill="blue"/><rect class="in"/></g><text><tspan>a</tspan></text>
+    <linearGradient id="s"><stop stop-color="red"/></linearGradient><rect fill="url(#s)"/>`);
+  assert.deepEqual(doc.children[0].children.map(({ fill, opacity }) => [fill, opacity]), [['#ff0000', 1], ['#0000ff', 1], ['#00ff00', 1]]);
+  assert.equal(doc.children[0].opacity, 0.5);
+  assert.equal(doc.children[1].fontWeight, 700);
+  assert.equal(doc.gradients[0].stops[0].color, '#0000ff');
+});
+
+test('reads lists, comments, CDATA and sheets anywhere in the file', () => {
+  const css = '<![CDATA[ /* } */ .a , #b,circle{ /*;*/ fill : /**/ LIME ; ; } <!-- .c{fill:"} .c{fill:red}";fill:blue} --> ]]>';
+  assert.deepEqual(fills(css, '<rect class=" a\n"/><rect id="b"/><circle/><rect class="c"/>'), ['#00ff00', '#00ff00', '#00ff00', '#0000ff']);
+  const late = read(wrap('<rect class="a"/><g><rect/><style type="text/css" media="all">.a{fill:lime}</style></g><defs><style>.a{stroke:red}</style></defs>'));
+  assert.deepEqual([late.doc.children[0].fill, late.doc.children[0].stroke, late.summary], ['#00ff00', '#ff0000', '']);
+});
+
+test('skips and counts rules that are not simple', () => {
+  for (const [css, count] of [
+    ['g rect{fill:red}', 1], ['g>rect{fill:red}', 1], ['g+rect,g~rect{fill:red}', 1], ['rect:hover{fill:red}', 1], ['rect::before{fill:red}', 1], ['*{fill:red}', 1],
+    ['rect.a{fill:red}', 1], ['[class]{fill:red}', 1], [':is(.a,rect){fill:red}', 1], ['.\\61{fill:red}', 1], ['{fill:red}', 1], ['rect', 1],
+    ['@import "a.css"; @import url(b.css);', 2], ['@font-face{font-family:a;src:url(a)}', 1], ['@media screen{rect{fill:red} .a{fill:red}}', 1],
+    ['@media print{rect{fill:red}', 1], ['rect{&amp;:hover{x:y;fill:red;stroke:red}}', 1], ['.a:hover,.b{fill:red}', 1], ['rect{}', 0], ['rect{x:1;cursor:pointer}', 0],
+  ]) {
+    const result = styled(css, '<rect class="a"/>');
+    assert.deepEqual([result.doc.children[0].fill, result.skipped['style rule'] ?? 0], ['#000000', count], css);
+  }
+  // The rest of a list, and the rules after a skipped one, still count.
+  const { doc, summary } = styled('@import "x"; .a:hover, .a{fill:lime} @media x{.a{fill:red}} .a{stroke:red}', '<rect class="a"/>');
+  assert.deepEqual([doc.children[0].fill, doc.children[0].stroke, summary], ['#00ff00', '#ff0000', 'Skipped: 3 style rules']);
+  assert.equal(read(wrap('<style media="print">rect{fill:red}</style><style type="text/less">rect{fill:red}</style><rect/>')).summary, 'Skipped: 2 style sheets');
+});
+
+test('nothing harmful gets in through a style sheet', () => {
+  const css = `@import url(https://evil.example/a.css); @font-face{font-family:x;src:url(https://evil.example/b)}
+    .a{fill:expression(hacked());stroke:url(javascript:hacked());background:url(https://evil.example/c);behavior:url(d.htc);-moz-binding:url(e)}
+    .b{fill:url("https://evil.example/f#g");stroke:u\\72l(javascript:hacked());font-family:x&lt;/style>&lt;script>hacked()&lt;/script>}
+    .c{fill:url(data:image/svg+xml,hacked);opacity:calc(1/0);stroke-width:1e999;stroke-dasharray:NaN;fill-opacity:var(--hacked)}`;
+  const { doc, summary } = styled(css, '<rect class="a"/><rect class="a"/><text class="b">x</text><rect class="c"/>');
+  assert.equal(summary, 'Skipped: 7 invalid values, 2 outside references, 2 style rules');
+  assert.doesNotMatch(SvgWrite.toSvg(doc) + SvgWrite.toProject(doc), /hacked|evil|script|expression|url\(|NaN|Infinity/);
+  assert.deepEqual(doc.children.map(({ fill, stroke }) => [fill, stroke]), [['#000000', 'none'], ['#000000', 'none'], ['none', 'none'], ['none', 'none']]);
+});
+
 // ===== Files from editors =====
 
 const types = (doc) => [...SvgDoc.walk(doc.children)].map(([{ type }]) => type).join(' ');
@@ -170,14 +241,32 @@ test('reads a file from Figma', () => {
 
 test('reads a file from Illustrator', () => {
   const { doc, summary } = read(fixture('illustrator.svg'));
-  assert.equal(summary, 'Skipped: 1 image, 1 style sheet');
+  assert.equal(summary, 'Skipped: 1 image');
   assert.equal(types(doc), 'polygon polyline ellipse line');
-  assert.equal(doc.children[1].miterlimit, 10);
+  assert.deepEqual([doc.children[0].fill, doc.children[1].miterlimit], ['#e30613', 10]);
   assert.deepEqual(pick(doc.gradients[0], 'cx', 'fx', 'fy', 'r'), { cx: 50, fx: 45, fy: 50, r: 30 });
 });
 
+test('reads an older file from Illustrator, with a DOCTYPE and classes', () => {
+  const { doc, summary } = read(fixture('illustrator-classes.svg'));
+  assert.equal(summary, '');
+  const [rect, curve, circle, text, hidden] = doc.children[0].children;
+  assert.deepEqual([rect.fill, rect.stroke], ['#e30613', 'none']);
+  assert.deepEqual(pick(curve, 'fill', 'stroke', 'strokeWidth', 'linecap', 'miterlimit'), { fill: 'none', stroke: '#1d1d1b', strokeWidth: 2, linecap: 'round', miterlimit: 10 });
+  assert.deepEqual(circle.fill, { gradient: doc.gradients[0].id });
+  assert.deepEqual(pick(text, 'fontFamily', 'fontSize', 'content'), { fontFamily: "'MyriadPro-Regular'", fontSize: 12, content: 'Caption' });
+  assert.deepEqual([hidden.visible, hidden.fill], [false, '#e30613']);
+  assert.doesNotMatch(SvgWrite.toSvg(doc) + SvgWrite.toProject(doc), /class|st0|DOCTYPE|<style/);
+});
+
+test('reads a file from an older Inkscape, with a DOCTYPE', () => {
+  const doctype = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"\n"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">\n';
+  const text = fixture('inkscape.svg').replace('<svg', `${doctype}<svg`);
+  assert.deepEqual(read(text), read(fixture('inkscape.svg')));
+});
+
 test('files from editors stay the same once written', () => {
-  for (const name of ['inkscape.svg', 'figma.svg', 'illustrator.svg', 'hostile.svg']) {
+  for (const name of ['inkscape.svg', 'figma.svg', 'illustrator.svg', 'illustrator-classes.svg', 'hostile.svg']) {
     for (const options of [{}, { decimals: 0 }, { decimals: 3, pretty: false }]) {
       const written = SvgWrite.toSvg(read(fixture(name)).doc, options);
       const { doc, summary } = read(written);
@@ -193,7 +282,7 @@ test('nothing harmful survives', () => {
   const { doc, summary } = read(fixture('hostile.svg'));
   assert.equal(
     summary,
-    'Skipped: 2 animations, 1 embedded page, 4 event attributes, 1 image, 1 invalid value, 1 link, 4 outside references, 1 reused element, 3 scripts, 2 style sheets',
+    'Skipped: 2 animations, 1 embedded page, 4 event attributes, 1 image, 1 invalid value, 1 link, 4 outside references, 1 reused element, 3 scripts, 1 style rule, 1 style sheet',
   );
   assert.equal(types(doc), 'rect circle text');
   // Only as harmless letters of the text.
@@ -205,7 +294,7 @@ test('nothing harmful survives', () => {
 test('refuses entity bombs, other files and files over the limits', () => {
   const bomb = `<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;">]>${wrap('<text>&b;</text>')}`;
   for (const [text, reason] of [
-    [bomb, /DOCTYPE, which is not allowed/],
+    [bomb, /^This file has its own DOCTYPE declarations, which SVGStudio doesn't read yet\. In Illustrator, save again with 'Preserve Illustrator Editing Capabilities' turned off\.$/],
     [wrap('<text>&b;</text>'), /Unknown entity/],
     [wrap('<g>'.repeat(64) + '</g>'.repeat(64)), /64 levels/],
     [wrap('<rect/>'.repeat(10_000)), /10000 elements/],

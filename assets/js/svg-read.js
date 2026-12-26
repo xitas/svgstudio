@@ -30,6 +30,7 @@ const SvgRead = (() => {
     animateTransform: ['animation', 'animations'],
     set: ['animation', 'animations'],
   };
+  const RULE = ['style rule', 'style rules'];
   const OTHER = ['other element', 'other elements'];
   const EVENT = ['event attribute', 'event attributes'];
   const REFERENCE = ['outside reference', 'outside references'];
@@ -38,7 +39,8 @@ const SvgRead = (() => {
   const SHAPES = new Set(['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path']);
   const GRADIENTS = { linearGradient: 'linear', radialGradient: 'radial' };
 
-  // The style properties that are read, as attributes or in a style attribute.
+  // The style properties that are read, from attributes, style sheets and style
+  // attributes.
   const STYLE_PROPERTIES = new Set([
     'color', 'display', 'fill', 'fill-opacity', 'fill-rule', 'font-family', 'font-size', 'font-style', 'font-weight', 'opacity',
     'stop-color', 'stop-opacity', 'stroke', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
@@ -129,40 +131,25 @@ const SvgRead = (() => {
     return /[^ \t\n\r]/.test(text.slice(at)) ? null : matrix;
   }
 
-  // Splits a style attribute into properties, minding quotes and brackets.
-  function parseStyle(text) {
-    const properties = new Map();
-    const add = (declaration) => {
-      const colon = declaration.indexOf(':');
-      const name = declaration.slice(0, colon).trim().toLowerCase();
-      const value = declaration.slice(colon + 1).replace(/![ \t\n]*important[ \t\n]*$/i, '').trim();
-      if (colon > 0 && value && STYLE_PROPERTIES.has(name) && !value.includes('\\')) properties.set(name, value);
-    };
-    let from = 0;
-    let quote = '';
-    let depth = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text[i];
-      if (quote) {
-        if (char === quote) quote = '';
-      } else if (char === '"' || char === "'") quote = char;
-      else if (char === '(') depth += 1;
-      else if (char === ')') depth -= 1;
-      else if (char === ';' && depth <= 0) {
-        add(text.slice(from, i));
-        from = i + 1;
-        depth = 0;
-      }
-    }
-    add(text.slice(from));
-    return properties;
+  // Values for one property, the strongest first, as CSS orders them: those
+  // marked important, then by where they are from, then the later ones.
+  const LEVELS = { attribute: 0, element: 1, class: 2, id: 3, style: 4 };
+  const MAX_VALUES = 4; // Of a property that are kept from style sheets.
+  const byStrength = (a, b) => b.important - a.important || b.level - a.level || b.order - a.order;
+
+  function keepStrongest(values, name, added) {
+    const strongest = [...(values.get(name) ?? []), ...added].sort(byStrength).slice(0, MAX_VALUES);
+    values.set(name, strongest);
   }
 
   // ===== Reading a file =====
 
   function readRoot({ root, instructions }) {
     const skipped = new Map(); // From a name in the singular to [count, plural].
-    const skip = ([one, many]) => skipped.set(one, [(skipped.get(one)?.[0] ?? 0) + 1, many]);
+    let isMuted = false; // While a value is read that was reported before.
+    const skip = ([one, many], count = 1) => {
+      if (count && !isMuted) skipped.set(one, [(skipped.get(one)?.[0] ?? 0) + count, many]);
+    };
     let nextId = 1;
 
     const isSvg = ({ namespace }) => namespace === SVG || namespace === '';
@@ -187,6 +174,43 @@ const SvgRead = (() => {
       if (href !== undefined && !href.trim().startsWith('#')) skip(REFERENCE);
     }
 
+    // ===== Style sheets =====
+
+    // What applies to a selector such as '.st0': values by their property.
+    const sheets = new Map();
+    let order = 0;
+
+    function readSheet(node) {
+      const { type = '', media = '' } = Object.fromEntries(node.attributes);
+      if (!/^\s*(?:text\/css\s*)?$/i.test(type) || !/^\s*(?:(?:all|screen)\s*)?$/i.test(media)) {
+        skip(KINDS.style);
+        return;
+      }
+      const css = node.children.filter((child) => typeof child === 'string').join('');
+      const { rules, skipped: left } = SvgCss.parseSheet(css, STYLE_PROPERTIES);
+      skip(RULE, left);
+      for (const { selectors, declarations } of rules) {
+        const strongest = new Map();
+        for (const { name, value: text, important } of declarations) {
+          keepStrongest(strongest, name, [{ text, important, level: 0, order: order++ }]);
+        }
+        for (const selector of selectors) {
+          const level = { '.': LEVELS.class, '#': LEVELS.id }[selector[0]] ?? LEVELS.element;
+          if (!sheets.has(selector)) sheets.set(selector, new Map());
+          for (const [name, values] of strongest) keepStrongest(sheets.get(selector), name, values.map((one) => ({ ...one, level })));
+        }
+      }
+    }
+
+    // A style sheet counts for the whole file, wherever it is.
+    function findSheets(node) {
+      for (const child of elementsOf(node)) {
+        if (!isSvg(child)) continue;
+        if (child.name === 'style') readSheet(child);
+        else if (child.name !== 'foreignObject') findSheets(child);
+      }
+    }
+
     // ===== Gradients =====
 
     const gradientNodes = new Map(); // By the id in the file.
@@ -203,17 +227,57 @@ const SvgRead = (() => {
       }
     }
 
-    // The properties an element sets itself. The style attribute wins.
+    // The style of an element itself: for each property the values set for it,
+    // the strongest first.
     function ownProperties(node) {
+      const { attributes } = node;
       const own = new Map();
-      for (const name of STYLE_PROPERTIES) {
-        const text = node.attributes.get(name)?.trim();
-        if (text) own.set(name, text);
+      const classes = (attributes.get('class') ?? '').split(/\s+/).filter(Boolean).map((name) => `.${name}`);
+      for (const selector of new Set([node.name, `#${attributes.get('id')}`, ...classes])) {
+        for (const [name, values] of sheets.get(selector) ?? []) keepStrongest(own, name, values);
       }
-      for (const [name, text] of parseStyle(node.attributes.get('style') ?? '')) own.set(name, text);
-      for (const [name, text] of own) if (/^(inherit|unset)$/i.test(text)) own.delete(name);
+      const add = (name, one) => own.set(name, [...(own.get(name) ?? []), one]);
+      for (const name of STYLE_PROPERTIES) {
+        const text = attributes.get(name)?.trim();
+        if (text) add(name, { text, important: false, level: LEVELS.attribute, order: 0 });
+      }
+      SvgCss.parseDeclarations(attributes.get('style') ?? '', STYLE_PROPERTIES)
+        .slice(-100)
+        .forEach(({ name, value: text, important }, index) => add(name, { text, important, level: LEVELS.style, order: index }));
+      for (const [name, values] of own) {
+        values.sort(byStrength);
+        // Everything weaker than "inherit" is out.
+        const end = values.findIndex(({ text }) => /^(inherit|unset)$/i.test(text));
+        if (end === 0) own.delete(name);
+        else if (end > 0) own.set(name, values.slice(0, end));
+      }
       return own;
     }
+
+    // Like value(), for a list from ownProperties(): the first valid one counts,
+    // as in browsers. A mistake in a style sheet is reported once, not for each
+    // element it applies to.
+    function styleValue(values, use, fallback) {
+      if (!values) return fallback;
+      const wasMuted = isMuted;
+      try {
+        for (const one of values) {
+          isMuted = wasMuted || Boolean(one.isSeen);
+          const result = use(one.text);
+          if (result === null) continue;
+          one.isSeen = true;
+          return result;
+        }
+        isMuted = wasMuted || Boolean(values[0].isSeen);
+        skip(INVALID);
+        values[0].isSeen = true;
+        return fallback;
+      } finally {
+        isMuted = wasMuted;
+      }
+    }
+
+    const isShown = (own) => own.get('display')?.[0].text.toLowerCase() !== 'none';
 
     function parseColor(text, current) {
       return /^currentcolor$/i.test(text) ? current : SvgDoc.parseColor(text);
@@ -225,13 +289,13 @@ const SvgRead = (() => {
         if (stop.name !== 'stop' || !isSvg(stop)) continue;
         checkAttributes(stop);
         const own = ownProperties(stop);
-        const current = value(own.get('color'), SvgDoc.parseColor, INITIAL_STYLE.color);
-        const { color, opacity } = value(own.get('stop-color'), (text) => parseColor(text, current), INITIAL_STYLE.color);
+        const current = styleValue(own.get('color'), SvgDoc.parseColor, INITIAL_STYLE.color);
+        const { color, opacity } = styleValue(own.get('stop-color'), (text) => parseColor(text, current), INITIAL_STYLE.color);
         const offset = value(stop.attributes.get('offset'), parseShare, 0);
         stops.push({
           offset: Math.max(offset, stops.at(-1)?.offset ?? 0),
           color,
-          opacity: opacity * value(own.get('stop-opacity'), parseShare, 1),
+          opacity: opacity * styleValue(own.get('stop-opacity'), parseShare, 1),
         });
       }
       return stops;
@@ -310,7 +374,7 @@ const SvgRead = (() => {
 
     function readStyle(own, inherited, view) {
       const style = { ...inherited };
-      const set = (name, key, use) => (style[key] = value(own.get(name), use, inherited[key]));
+      const set = (name, key, use) => (style[key] = styleValue(own.get(name), use, inherited[key]));
       const fontSize = (text) => FONT_SIZES[text.toLowerCase()] ?? notNegative(parseLength(text, { whole: inherited.fontSize, fontSize: inherited.fontSize }));
       const notNegative = (number) => (number === null || number < 0 ? null : number);
       const length = (text) => notNegative(parseLength(text, { whole: view.diagonal, fontSize: style.fontSize }));
@@ -435,7 +499,7 @@ const SvgRead = (() => {
     function readText(node, outerStyle, view, common) {
       const pieces = [];
       const place = { x: 0, y: 0 };
-      const visit = (part, style, keepsSpace, isShown) => {
+      const visit = (part, style, keepsSpace, shows) => {
         const { attributes } = part;
         const space = attributes.get('xml:space');
         const keeps = space ? space === 'preserve' : keepsSpace;
@@ -454,12 +518,12 @@ const SvgRead = (() => {
           if (typeof child === 'string') {
             const piece = pieces.at(-1);
             // The first letters decide how the whole piece looks.
-            if (!piece.content.trim() && child.trim()) piece.style = isShown ? style : { ...style, visible: false };
+            if (!piece.content.trim() && child.trim()) piece.style = shows ? style : { ...style, visible: false };
             piece.content += child;
           } else if (child.name === 'tspan' && isSvg(child)) {
             checkAttributes(child);
             const own = ownProperties(child);
-            visit(child, readStyle(own, style, view), keeps, isShown && own.get('display') !== 'none');
+            visit(child, readStyle(own, style, view), keeps, shows && isShown(own));
           } else leaveOut(child);
         }
       };
@@ -510,7 +574,9 @@ const SvgRead = (() => {
       return { matrix, view: viewOf(w, h) };
     }
 
-    function leaveOut({ name, namespace }) {
+    function leaveOut(node) {
+      const { name, namespace } = node;
+      if (name === 'style' && isSvg(node)) return; // Read by findSheets().
       if (Object.hasOwn(KINDS, name)) skip(KINDS[name]);
       // What editors keep for themselves draws nothing, so nobody misses it.
       else if ((namespace === SVG || namespace === '') && name !== 'metadata') skip(OTHER);
@@ -545,8 +611,8 @@ const SvgRead = (() => {
       const keepsSpace = space ? space === 'preserve' : outerKeepsSpace;
       const common = {
         name: nameOf(node),
-        opacity: value(own.get('opacity'), parseShare, 1),
-        isShown: own.get('display') !== 'none',
+        opacity: styleValue(own.get('opacity'), parseShare, 1),
+        isShown: isShown(own),
         matrix: value(attributes.get('transform'), parseTransform, SvgGeom.IDENTITY),
         keepsSpace,
       };
@@ -600,6 +666,7 @@ const SvgRead = (() => {
     if (root.name !== 'svg' || !isSvg(root)) return { error: 'This is not an SVG file' };
     checkAttributes(root);
     for (const name of instructions) if (name.toLowerCase() === 'xml-stylesheet') skip(KINDS.style);
+    findSheets(root);
     findGradients(root);
     const doc = SvgDoc.create(readPage());
     const view = viewOf(doc.viewBox.width, doc.viewBox.height);

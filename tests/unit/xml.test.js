@@ -14,6 +14,14 @@ test('reads elements, attributes and text', () => {
   assert.deepEqual(instructions, ['look']);
 });
 
+test('passes over a DOCTYPE without declarations', () => {
+  for (const doctype of [
+    '<!DOCTYPE a>', '<!doctype a >', '<!DOCTYPE a SYSTEM "a.dtd">', "<!DOCTYPE a PUBLIC '-//X//EN'\n  'http://x.example/a.dtd' >", '<!DOCTYPE a SYSTEM "[<!ENTITY>">',
+  ]) {
+    assert.equal(Xml.parse(`<?xml version="1.0"?><!-- x -->${doctype}\n<a/>`).root.name, 'a', doctype);
+  }
+});
+
 test('resolves namespaces, whatever the prefix', () => {
   const { root } = Xml.parse('<s:a xmlns:s="urn:s" xmlns:l="http://www.w3.org/1999/xlink" l:href="#x"><b xmlns="urn:b"><c/></b><d x:y="1"/></s:a>');
   const [b, d] = root.children;
@@ -28,7 +36,11 @@ test('refuses everything that is not plain XML', () => {
     ['<a b="1" b="2"/>', /repeated/], ['<1/>', /bad tag/], ['<a', /bad attribute/], ['<!-- x', /Unfinished comment/], ['<a><![CDATA[x</a>', /Unfinished CDATA/],
     ['<?x', /Unfinished instruction/], ['<a>&nbsp;</a>', /Unknown entity &nbsp;/], ['<a>a & b</a>', /bad character reference/], ['<a>&#0;</a>', /bad character reference/],
     ['<a>&#xD800;</a>', /bad character reference/], ['<a>&#x110000;</a>', /bad character reference/], ['<a>\u0001</a>', /does not allow/], ['<a>\ud800</a>', /does not allow/],
-    ['<!DOCTYPE a><a/>', /DOCTYPE/], ['<!doctype a [<!ENTITY b "c">]><a>&b;</a>', /DOCTYPE/], ['<a><!ENTITY b "c"></a>', /declaration/],
+    ['<!doctype a [<!ENTITY b "c">]><a>&b;</a>', /own DOCTYPE declarations/], ['<!DOCTYPE a PUBLIC "x" "y" []><a/>', /own DOCTYPE declarations/],
+    ['<!DOCTYPE a SYSTEM "x"[<!ENTITY % b SYSTEM "c"> %b;]><a/>', /own DOCTYPE declarations/], ['<!DOCTYPE a><a>&b;</a>', /Unknown entity &b;/],
+    ['<!DOCTYPE><a/>', /bad DOCTYPE/], ['<!DOCTYPE a PUBLIC "x"><a/>', /bad DOCTYPE/], ['<!DOCTYPE a "x"><a/>', /bad DOCTYPE/], ['<!DOCTYPE a', /bad DOCTYPE/],
+    ['<a/><!DOCTYPE a>', /bad DOCTYPE/], ['<a><!DOCTYPE a></a>', /bad DOCTYPE/], ['<!DOCTYPE a><!DOCTYPE a><a/>', /bad DOCTYPE/], ['<!DOCTYPEa><a/>', /bad DOCTYPE/],
+    ['<a><!ENTITY b "c"></a>', /declaration/],
   ]) {
     assert.throws(() => Xml.parse(text), (error) => error instanceof Xml.XmlError && reason.test(error.message), text);
   }
