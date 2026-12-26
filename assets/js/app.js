@@ -90,7 +90,7 @@ const App = (() => {
     return { decimals: [0, 1, 2, 3].includes(decimals) ? decimals : 2, pretty: Settings.get('pretty', true) !== false };
   }
 
-  const DEFAULT_GRID = 10;
+  const DEFAULT_GRID = 20;
   function gridOptions() {
     const size = Settings.get('grid-size', DEFAULT_GRID);
     return { isOn: Settings.get('grid', false) === true, size: size >= 0.1 && size <= 10_000 ? size : DEFAULT_GRID };

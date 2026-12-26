@@ -303,6 +303,7 @@ test('snaps to the grid, and texts have lines', async ({ page }) => {
     await button('Add rectangle').click();
     await button('Grid').click();
     await page.getByRole('button', { name: /^Canvas 480/ }).click();
+    await expect(page.getByLabel('Grid size')).toHaveValue('20');
     await page.getByLabel('Grid size').fill('25');
     await expect(page.locator('.grid-lines')).toBeVisible();
     const rect = drawing('rect');
@@ -317,6 +318,7 @@ test('snaps to the grid, and texts have lines', async ({ page }) => {
     await expect(rect).toHaveAttribute('y', '103');
     await page.reload();
     await expect(button('Grid')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Grid size')).toHaveValue('25');
     await expect(rect).toHaveAttribute('x', '133');
     await button('Grid').click();
     await expect(page.locator('.grid-lines')).toBeHidden();
