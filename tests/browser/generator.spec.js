@@ -84,6 +84,17 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
     await expect(field('Text')).toHaveValue('Hi <b>');
   });
 
+  await test.step('another one has the same settings', async () => {
+    await button('Add another').press('Enter');
+    await expect(button('Add another')).toBeFocused();
+    await expect(chips.last()).toHaveText('Text 2');
+    await expect(drawing('text')).toHaveText(['Hi <b>', 'Hi <b>']);
+    await expect(field('X')).toHaveValue('250');
+    await button('Undo').click();
+    await expect(drawing('text')).toHaveCount(1);
+    await chips.last().click();
+  });
+
   await test.step('a stroke shows its other fields', async () => {
     const stroke = page.getByRole('group', { name: 'Stroke' });
     await expect(field('Stroke width')).toBeHidden();
@@ -416,8 +427,63 @@ test.describe('on a phone', () => {
     await checkSizes();
     await button('More actions').tap();
     await checkSizes();
-    await button('Redo').isDisabled();
+    await expect(page.getByText('Your drawings stay on this device.')).toBeVisible();
+    await expect(page.getByText('Stays on this device', { exact: true })).toBeHidden();
+    await expect(button('Redo')).toBeDisabled();
     await page.setViewportSize({ width: 320, height: 640 });
     await checkSizes();
+  });
+  test('fingers select, drag, open menus and zoom', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium can be sent touches of several fingers.');
+    await page.goto('');
+    const { chips, stage, outline, button, at, drawing, example } = parts(page);
+    await example();
+    const ribbon = drawing('rect');
+    const width = async () => (await page.locator('.sheet').boundingBox()).width;
+    const devtools = await context.newCDPSession(page);
+    const touch = (type, ...points) =>
+      devtools.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const [x, y] = await at(100, 238);
+    const scale = (await width()) / 480;
+    const drag = async () => {
+      await touch('touchStart', [x, y]);
+      for (const by of [10, 20, 30]) await touch('touchMove', [x + by * scale, y]);
+      await touch('touchEnd');
+    };
+
+    await test.step('a drag moves a shape only after a tap on it', async () => {
+      await drag();
+      await expect(outline).toHaveCount(0);
+      await page.touchscreen.tap(x, y);
+      await expect(outline).toHaveCount(4);
+      await expect(ribbon).toHaveAttribute('x', '70');
+      await drag();
+      await expect(ribbon).toHaveAttribute('x', '100');
+    });
+
+    await test.step('two fingers zoom, and move no shape', async () => {
+      const before = await width();
+      const { x: left, y: top, width: w, height: h } = await stage.boundingBox();
+      const [cx, cy] = [left + w / 2, top + h / 2];
+      await touch('touchStart', [cx - 40, cy]);
+      await touch('touchStart', [cx - 40, cy], [cx + 40, cy]);
+      for (const by of [50, 60, 70, 80]) await touch('touchMove', [cx - by, cy], [cx + by, cy]);
+      await touch('touchEnd');
+      await expect.poll(async () => (await width()) / before).toBeCloseTo(2, 1);
+      await expect(ribbon).toHaveAttribute('x', '100');
+    });
+
+    await test.step('a long press on a chip opens its menu, which stays', async () => {
+      await page.getByRole('navigation', { name: 'Panels' }).getByRole('button', { name: 'Shapes' }).tap();
+      const box = await chips.nth(2).boundingBox();
+      await touch('touchStart', [box.x + 30, box.y + 20]);
+      const menu = page.getByRole('menu', { name: 'Actions for Star' });
+      await expect(menu).toBeVisible();
+      await touch('touchEnd');
+      await expect(menu).toBeVisible();
+      await page.getByRole('menuitem', { name: /^Duplicate/ }).tap();
+      await expect(chips).toHaveCount(6);
+      await expect(button('Undo')).toBeEnabled();
+    });
   });
 });
