@@ -78,6 +78,7 @@
   --checker-2: #1f1f1f;
   --outline: #1c1c1c;
   --outline-edge: #ffffff;
+  --grid-line: rgba(128, 128, 128, 0.35);
 }
 
 /* ===== Light ===== */
@@ -145,4 +146,5 @@
   --checker-2: #e4e4e4;
   --outline: #1c1c1c;
   --outline-edge: #ffffff;
+  --grid-line: rgba(128, 128, 128, 0.35);
 }

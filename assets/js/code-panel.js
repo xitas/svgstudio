@@ -16,7 +16,7 @@ const CodePanel = (() => {
   // options() returns those for SvgWrite.
   function create(editor, { options }) {
     const code = $('code');
-    const lines = []; // { node, text, id }
+    const lines = []; // { node, text, path, isOn }
     let selected = null;
     let frame = 0;
     let isShown = false;
@@ -28,24 +28,26 @@ const CodePanel = (() => {
       const { pretty } = options();
       const parts = SvgWrite.toParts(editor.doc, options());
       code.classList.toggle('code-minified', !pretty);
+      const chosen = new Set(editor.ids);
       const nodes = parts.map(({ text: part, ids }, index) => {
-        const id = ids[0] ?? null;
-        const line = (lines[index] ??= { node: make('span', { class: 'code-line' }), text: null, id: null, isOn: false });
+        const line = (lines[index] ??= { node: make('span', { class: 'code-line' }), text: null, path: '', isOn: false });
         if (line.text !== part) line.node.textContent = shorten(part);
-        if (line.id !== id) {
-          if (id) line.node.dataset.id = id;
-          else delete line.node.dataset.id;
+        const path = ids.join(' '); // The ids that lead to the shape.
+        if (line.path !== path) {
+          if (path) line.node.dataset.path = path;
+          else delete line.node.dataset.path;
         }
-        const isOn = id !== null && id === editor.selected;
+        const isOn = ids.some((id) => chosen.has(id));
         if (line.isOn !== isOn) line.node.classList.toggle('code-selected', isOn);
-        Object.assign(line, { text: part, id, isOn });
+        Object.assign(line, { text: part, path, isOn });
         return line.node;
       });
       lines.length = parts.length;
       Dom.sync(code, nodes);
       $('code-size').textContent = sizeText(new TextEncoder().encode(SvgWrite.joinParts(parts, options())).length);
-      if (selected !== editor.selected) {
-        selected = editor.selected;
+      const now = editor.ids.join(' ');
+      if (selected !== now) {
+        selected = now;
         reveal();
       }
     }
@@ -72,7 +74,8 @@ const CodePanel = (() => {
       const line = event.target.closest('.code-line');
       // Not after marking a part of the text.
       if (!line || !window.getSelection().isCollapsed) return;
-      editor.select(line.dataset.id ?? null);
+      const path = line.dataset.path?.split(' ') ?? [];
+      editor.select(editor.reachable(path) ?? path.at(-1) ?? null);
     });
     $('copy-code').addEventListener('click', async ({ currentTarget }) => {
       Dom.flash(currentTarget, (await Dom.copy(text())) ? 'Copied' : 'Copying failed');

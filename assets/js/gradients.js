@@ -78,6 +78,18 @@ const Gradients = (() => {
 
   const withType = (gradient, type) => (gradient.type === type ? gradient : SvgDoc.createGradient(type, { ...across(type), stops: gradient.stops, spread: gradient.spread }));
 
+  // The gradient for a shape with this box. SVG shows none that is placed by a
+  // box without a width or height, such as that of a level line, so there it
+  // gets its place in the drawing.
+  function fitted(gradient, box) {
+    if (!box || (box.width && box.height) || gradient.units !== 'objectBoundingBox') return gradient;
+    const { x, y, width, height } = box;
+    const placedAt = gradient.type === 'linear'
+      ? { x1: x, y1: y, x2: x + width, y2: y + height }
+      : { cx: x + width / 2, cy: y + height / 2, fx: x + width / 2, fy: y + height / 2, r: Math.max(width, height) / 2 || 1 };
+    return placed({ ...gradient, units: 'userSpaceOnUse', transform: SvgGeom.IDENTITY }, placedAt);
+  }
+
   // From the gradient's coordinates to those of the shape, and to its unit box.
   const boxMatrix = ({ x, y, width, height }) => [width || 1, 0, 0, height || 1, x, y];
   const toShape = ({ units, transform }, box) => (units === 'objectBoundingBox' ? multiply(boxMatrix(box), transform) : transform);
@@ -177,13 +189,13 @@ const Gradients = (() => {
   }
 
   // Properties with gradients written out in `fill` and `stroke`, as those of the
-  // document. Returns { doc, properties }.
-  function resolve(doc, properties) {
+  // document, for a shape with this box. Returns { doc, properties }.
+  function resolve(doc, properties, box) {
     let next = doc;
     const resolved = { ...properties };
     for (const key of ['fill', 'stroke']) {
       if (!properties[key]?.stops) continue;
-      const { doc: after, id } = use(next, properties[key]);
+      const { doc: after, id } = use(next, fitted(properties[key], box));
       next = after;
       resolved[key] = { gradient: id };
     }
@@ -193,5 +205,5 @@ const Gradients = (() => {
   // A paint with the gradient itself instead of its id.
   const lookUp = (paint, gradients) => (paint?.gradient ? (gradients.find(({ id }) => id === paint.gradient) ?? 'none') : paint);
 
-  return { MIN_STOPS, colorAt, addStop, moveStop, removeStop, css, fromColor, withType, read, change, handles, moveHandle, replace, resolve, lookUp };
+  return { MIN_STOPS, colorAt, addStop, moveStop, removeStop, css, fromColor, withType, fitted, read, change, handles, moveHandle, replace, resolve, lookUp };
 })();
