@@ -3,8 +3,10 @@
 // A small, strict XML parser for files that can't be trusted. Pure: it builds
 // plain objects and never touches the page.
 //
-// It refuses a DOCTYPE, and with it every entity declaration. Only the five
-// entities of XML itself and character numbers are read.
+// A DOCTYPE may only name a kind of document, which is passed over: the DTD it
+// points to is never loaded. One with declarations of its own is refused, and
+// with it every entity. Only the five entities of XML itself and character
+// numbers are read.
 //
 // parse() returns { root, instructions }. An element is { name, namespace,
 // attributes, children }: the name without its prefix, the attributes in a Map,
@@ -24,6 +26,9 @@ const Xml = (() => {
   const NAME = new RegExp(NAME_PATTERN, 'y');
   const ATTRIBUTE = new RegExp(`[ \\t\\n\\r]+(${NAME_PATTERN})[ \\t\\n\\r]*=[ \\t\\n\\r]*(?:"([^"<]*)"|'([^'<]*)')`, 'y');
   const TAG_END = /[ \t\n\r]*(\/?)>/y;
+  const LITERAL = `[ \\t\\n]+(?:"[^"]*"|'[^']*')`;
+  // Up to its end, or to the start of its own declarations.
+  const DOCTYPE = new RegExp(`<!DOCTYPE[ \\t\\n]+${NAME_PATTERN}(?:[ \\t\\n]+(?:SYSTEM|PUBLIC${LITERAL})${LITERAL})?[ \\t\\n]*([>[])`, 'iy');
   const FORBIDDEN = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 
   function parse(source, { maxDepth = 64, maxElements = 10_000 } = {}) {
@@ -31,6 +36,7 @@ const Xml = (() => {
     const instructions = [];
     const open = []; // { element, name, scope } from the root inwards.
     let root = null;
+    let hasDoctype = false;
     let elements = 0;
     let at = 0;
 
@@ -120,7 +126,13 @@ const Xml = (() => {
       } else if (text.startsWith('<![CDATA[', at)) {
         addText(readUntil('<![CDATA[', ']]>', 'CDATA section'));
       } else if (text.startsWith('<!', at)) {
-        fail(/^<!doctype/i.test(text.slice(at, at + 9)) ? 'A DOCTYPE, which is not allowed' : 'A declaration, which is not allowed');
+        if (!/^<!doctype/i.test(text.slice(at, at + 9))) fail('A declaration, which is not allowed');
+        DOCTYPE.lastIndex = at;
+        const end = DOCTYPE.exec(text)?.[1];
+        if (end === '[') fail('A DOCTYPE with its own declarations, which is not allowed');
+        if (!end || root || hasDoctype) fail('A bad DOCTYPE');
+        hasDoctype = true;
+        at = DOCTYPE.lastIndex;
       } else if (text.startsWith('<?', at)) {
         const target = readUntil('<?', '?>', 'instruction').split(/[ \t\n]/, 1)[0];
         if (target.toLowerCase() !== 'xml') instructions.push(target);

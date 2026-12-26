@@ -205,7 +205,7 @@ test('nothing harmful survives', () => {
 test('refuses entity bombs, other files and files over the limits', () => {
   const bomb = `<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;">]>${wrap('<text>&b;</text>')}`;
   for (const [text, reason] of [
-    [bomb, /DOCTYPE, which is not allowed/],
+    [bomb, /DOCTYPE with its own declarations, which is not allowed/],
     [wrap('<text>&b;</text>'), /Unknown entity/],
     [wrap('<g>'.repeat(64) + '</g>'.repeat(64)), /64 levels/],
     [wrap('<rect/>'.repeat(10_000)), /10000 elements/],
