@@ -324,8 +324,12 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
   });
 
   await test.step('says when a drawing is too big to save', async () => {
-    // The rest of the storage, taken by something else.
+    // No room in the database, and the rest of localStorage taken by something else.
     await page.evaluate(() => {
+      window.realPut = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      };
       let filler = '';
       for (let size = 2 ** 23; size >= 1; size /= 2) {
         try {
@@ -338,7 +342,9 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
     });
     await button('Add rectangle').click();
     await expect(notice).toContainText('can’t be saved on this device');
-    await page.evaluate(() => localStorage.removeItem('other'));
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = window.realPut;
+    });
     await button('Undo').click();
     await expect(notice).toBeHidden();
   });
@@ -348,7 +354,7 @@ test('nothing in the header or above the preview overlaps', async ({ page }) => 
   await page.goto('');
   await parts(page).example();
   await page.getByRole('textbox', { name: 'Name of the drawing' }).fill('A badge with quite a long name for its size');
-  for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1280]) {
+  for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1152, 1280]) {
     await page.setViewportSize({ width, height: 700 });
     const overlaps = await page.evaluate(() => {
       const found = [];

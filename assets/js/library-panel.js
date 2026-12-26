@@ -11,21 +11,41 @@ const LibraryPanel = (() => {
   const { $, make, button } = Dom;
   const FILE_NAME = 'svgstudio-drawings.json';
   const THUMBNAIL = 112; // Pixels on its longer side, for sharp screens.
+  const CHANGED_KEY = 'svgstudio.library-changed';
   const DAMAGED = 'This drawing can’t be read. It stays saved as it is.';
 
   // Hooks:
   //   beforeSave()        changes that wait are to be made now
   //   beforeOpen()        another drawing is to take the place of the open one
   //   onOpened(name)      it did
+  //   onBusy()            isBusy() may be different now
   //   onSaved()           the open drawing was saved in the library
   //   onChange()          whether something is unsaved may be different now
   //   notify(text)        shows a message on the page
-  function create(editor, library, { beforeSave, beforeOpen, onOpened, onSaved, onChange, notify }) {
+  function create(editor, library, { beforeSave, beforeOpen, onOpened, onSaved, onBusy, onChange, notify }) {
     const dialog = $('drawings-dialog');
     const list = $('library-list');
     let shown = [];
     let undoRow = null; // { node, before } after deleting.
     let checked; // The origin that was compared last.
+    let jobs = 0;
+    let turn = Promise.resolve();
+
+    // Runs what reads or writes drawings one after the other, as each may need what
+    // the one before it changed.
+    function inTurn(job) {
+      jobs++;
+      onBusy();
+      const done = turn.then(job).finally(() => {
+        jobs--;
+        onBusy();
+      });
+      turn = done.catch(() => {});
+      return done;
+    }
+
+    // Whether something is being saved, imported or named.
+    const isBusy = () => jobs > 0 || (dialog.open && (!$('library-form').hidden || Boolean(list.querySelector('.library-rename'))));
 
     const say = (text) => ($('library-status').textContent = text);
 
@@ -36,9 +56,12 @@ const LibraryPanel = (() => {
       return origin ? origin.doc !== doc || origin.name !== name : doc.children.length > 0;
     }
 
-    function setOrigin(entry, doc) {
-      editor.origin = entry && { id: entry.id, rev: entry.rev, name: entry.name, doc };
-      if (entry) editor.rename(entry.name);
+    // The drawing that was open as `was` is the saved one now. Meanwhile it may have
+    // been changed further, or another one opened.
+    function setOrigin(entry, was) {
+      if (editor.origin !== was.origin) return;
+      editor.origin = { id: entry.id, rev: entry.rev, name: entry.name, doc: was.doc };
+      if (editor.name === was.name) editor.rename(entry.name);
       check();
     }
 
@@ -46,7 +69,7 @@ const LibraryPanel = (() => {
     function check() {
       const { origin } = editor;
       checked = origin;
-      const state = Library.compare(origin, origin && library.get(origin.id));
+      const state = !library.isKnown() ? 'nothing' : Library.compare(origin, origin && library.get(origin.id));
       if (state === 'gone') {
         checked = editor.origin = null;
         notify(`“${origin.name}” is no longer among the saved drawings. It is still open here: save it to keep it.`);
@@ -74,9 +97,9 @@ const LibraryPanel = (() => {
       $('library-save-as').disabled = isEmpty;
     }
 
-    // Saves the open drawing, or asks for a name when it is new. Returns whether
+    // Saves the open drawing, or asks for a name when it is new. Resolves to whether
     // it was saved.
-    function save() {
+    const save = () => inTurn(async () => {
       beforeSave();
       const { origin, doc, name } = editor;
       if (!origin) {
@@ -84,9 +107,9 @@ const LibraryPanel = (() => {
         if (doc.children.length) openForm(true);
         return false;
       }
-      const { entry, error, conflict, isGone } = library.save(origin.id, origin.rev, name, doc);
+      const { entry, error, conflict, isGone } = await library.save(origin.id, origin.rev, name, doc);
       if (entry) {
-        setOrigin(entry, doc);
+        setOrigin(entry, { origin, name, doc });
         onSaved();
         say(`Saved “${entry.name}”.`);
         draw();
@@ -94,54 +117,57 @@ const LibraryPanel = (() => {
       }
       if (conflict) {
         dialog.close();
+        await library.refresh();
         check();
         $('load-theirs').focus();
         return false;
       }
       open();
       if (isGone) {
+        await library.refresh();
         check();
         openForm(true);
       }
       say(error);
       draw();
       return false;
-    }
+    });
 
     function openForm(isOpen) {
       $('library-form').hidden = !isOpen;
       $('library-buttons').hidden = isOpen;
+      onBusy();
       if (!isOpen) return;
       $('library-name').value = editor.name;
       $('library-name').focus();
       $('library-name').select();
     }
 
-    function saveAs() {
+    const saveAs = () => inTurn(async () => {
+      if ($('library-form').hidden) return; // Saved by the press before this one.
       const wanted = $('library-name').value.trim();
       if (!wanted) {
         say('Give the drawing a name first.');
         $('library-name').focus();
         return;
       }
-      const { doc } = editor;
-      const { entry, error } = library.add(wanted, doc);
+      const { origin, name, doc } = editor;
+      const { entry, error } = await library.add(wanted, doc);
       if (error) {
         say(error);
         return;
       }
       openForm(false);
       $('library-search').value = '';
-      setOrigin(entry, doc);
+      setOrigin(entry, { origin, name, doc });
       onSaved();
       say(entry.name === wanted ? `Saved “${entry.name}”.` : `Saved as “${entry.name}”, as there is a “${wanted}” already.`);
       draw();
       $('library-save-as').focus();
-    }
+    });
 
-    // Puts a saved drawing on the page.
-    function load(entry) {
-      const doc = Library.docOf(entry);
+    // Puts a saved drawing on the page. Returns whether it could.
+    function load({ entry, doc }) {
       if (!doc) {
         say(DAMAGED);
         return false;
@@ -154,12 +180,13 @@ const LibraryPanel = (() => {
 
     // ===== Another tab =====
 
-    function loadTheirs() {
-      const entry = library.get(editor.origin.id);
-      if (!entry) check();
-      else if (load(entry)) onOpened(entry.name);
+    const loadTheirs = () => inTurn(async () => {
+      if (!editor.origin) return;
+      const found = await library.open(editor.origin.id);
+      if (!found.entry) await update();
+      else if (load(found)) onOpened(found.entry.name);
       else notify(DAMAGED);
-    }
+    });
 
     // The next save replaces the version of the other tab.
     function keepMine() {
@@ -171,11 +198,17 @@ const LibraryPanel = (() => {
       $('stage').focus();
     }
 
-    window.addEventListener('storage', ({ key }) => {
-      if (key !== Library.KEY && key !== null) return;
+    // Shows what is saved now.
+    async function update() {
+      await library.refresh();
       check();
       draw();
-    });
+    }
+
+    // Other tabs change this setting when they changed the library, which sends an
+    // event to this one. A page that was asleep may have missed it.
+    window.addEventListener('storage', ({ key }) => key === CHANGED_KEY && inTurn(update));
+    document.addEventListener('visibilitychange', () => document.hidden || inTurn(update));
 
     // ===== The list =====
 
@@ -188,9 +221,9 @@ const LibraryPanel = (() => {
       }
     });
 
-    function showPicture(image) {
-      const doc = Library.docOf(library.get(image.dataset.of) ?? {});
-      if (!doc) return;
+    async function showPicture(image) {
+      const { doc } = await library.open(image.dataset.of);
+      if (!doc || !image.isConnected) return;
       const scale = THUMBNAIL / Math.max(doc.width, doc.height);
       const svg = SvgExport.toPictureSvg(doc, { width: Math.max(1, doc.width * scale), height: Math.max(1, doc.height * scale) });
       const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -210,15 +243,18 @@ const LibraryPanel = (() => {
         picture,
         make('span', { class: 'library-text' }, make('span', { class: 'library-name' }, entry.name), make('span', { class: 'library-details' }, details)),
       );
-      pick.addEventListener('click', () => {
-        const fresh = library.get(entry.id);
-        if (!fresh) draw();
-        else if (editor.origin?.id === entry.id && !isChanged()) dialog.close();
-        else if (load(fresh)) {
-          dialog.close();
-          onOpened(fresh.name);
-        }
-      });
+      pick.addEventListener('click', () =>
+        inTurn(async () => {
+          if (!dialog.open) return;
+          const found = await library.open(entry.id);
+          if (!found.entry) await update();
+          else if (editor.origin?.id === entry.id && editor.origin.rev === found.entry.rev && !isChanged()) dialog.close();
+          else if (load(found)) {
+            dialog.close();
+            onOpened(found.entry.name);
+          }
+        }),
+      );
       const actions = make('div', { class: 'library-buttons' });
       const act = (name, text, onClick) => {
         const node = button(text, { class: 'button small ghost', 'data-action': name, 'aria-label': `${text} “${entry.name}”` });
@@ -226,12 +262,14 @@ const LibraryPanel = (() => {
         actions.append(node);
       };
       act('rename', 'Rename', () => rename(entry, row));
-      act('duplicate', 'Duplicate', () => {
-        const { entry: copy, error } = library.duplicate(entry.id);
-        say(error ?? `Duplicated as “${copy.name}”.`);
-        draw();
-        if (copy) focusRow(copy.id, 'open');
-      });
+      act('duplicate', 'Duplicate', () =>
+        inTurn(async () => {
+          const { entry: copy, error } = await library.duplicate(entry.id);
+          say(error ?? `Duplicated as “${copy.name}”.`);
+          draw();
+          if (copy) focusRow(copy.id, 'open');
+        }),
+      );
       act('delete', 'Delete', () => remove(entry));
       row.append(pick, actions);
       seen.observe(picture);
@@ -247,9 +285,12 @@ const LibraryPanel = (() => {
       const done = (byKey, isKept) => {
         if (isDone) return;
         isDone = true;
+        inTurn(() => finish(byKey, isKept));
+      };
+      const finish = async (byKey, isKept) => {
         const name = input.value.trim();
         if (isKept && name && name !== entry.name) {
-          const { entry: next, error } = library.rename(entry.id, name);
+          const { entry: next, error } = await library.rename(entry.id, name);
           say(error ?? `Renamed to “${next.name}”.`);
           const { origin } = editor;
           if (next && origin?.id === next.id && origin.rev === next.rev - 1) {
@@ -272,11 +313,12 @@ const LibraryPanel = (() => {
       row.firstElementChild.replaceWith(input);
       input.focus();
       input.select();
+      onBusy();
     }
 
-    function remove(entry) {
+    const remove = (entry) => inTurn(async () => {
       const next = shown[shown.findIndex(({ id }) => id === entry.id) + 1]?.id ?? null;
-      const result = library.remove(entry.id);
+      const result = await library.remove(entry.id);
       if (result.error) {
         say(result.error);
         draw();
@@ -288,8 +330,8 @@ const LibraryPanel = (() => {
         changed();
       }
       const undo = button('Undo', { class: 'button small' });
-      undo.addEventListener('click', () => {
-        const { entry: back, error } = library.restore(result);
+      const bringBack = async () => {
+        const { entry: back, error } = await library.restore(result);
         if (error) {
           say(error);
           return;
@@ -300,12 +342,13 @@ const LibraryPanel = (() => {
         check();
         draw();
         focusRow(back.id, 'delete');
-      });
+      };
+      undo.addEventListener('click', () => inTurn(bringBack));
       undoRow = { node: make('li', { class: 'undo-row' }, make('span', {}, `“${entry.name}” deleted`), undo), before: next };
       say('');
       draw();
       undo.focus();
-    }
+    });
 
     function draw() {
       if (!dialog.open) return;
@@ -322,18 +365,35 @@ const LibraryPanel = (() => {
       if (!rows.length) list.append(make('li', { class: 'note' }, entries.length ? 'Nothing found.' : 'No saved drawings yet.'));
       $('library-export').disabled = !entries.length;
       $('library-search').hidden = !entries.length;
-      if (library.damaged()) say('Some saved drawings can’t be read. They are put aside, as svgstudio.drawings-damaged in this browser’s storage, once you save.');
+      showSpace();
+    }
+
+    // How much room the drawings take, and how much is left for more: what the
+    // browser gives, up to the limit of the library.
+    async function showSpace() {
+      const used = library.size();
+      let left = Library.MAX_SIZE - used;
+      let isKept = false;
+      try {
+        const { usage, quota } = await navigator.storage.estimate();
+        left = Math.min(left, quota - usage);
+        isKept = await navigator.storage.persisted();
+      } catch {
+        // Not every browser tells, and none for a page from disk.
+      }
+      $('library-space').textContent = `${Dom.sizeText(used)} used, ${Dom.sizeText(Math.max(0, left))} free.${isKept ? ' Kept until you delete them.' : ' When the device runs out of space, the browser may delete them.'}`;
     }
 
     // ===== Files =====
 
-    function exportAll() {
-      const { text, count, left } = library.exportFile();
-      Dom.download(FILE_NAME, text, 'application/json');
+    const exportAll = () => inTurn(async () => {
+      const { parts, count, left } = await library.exportFile();
+      Dom.download(FILE_NAME, new Blob(parts), 'application/json');
       say(`Exported ${count} ${count === 1 ? 'drawing' : 'drawings'} to ${FILE_NAME}.${left ? ` ${left} can’t be read and ${left === 1 ? 'is' : 'are'} not in it.` : ''}`);
-    }
+    });
 
-    async function importAll(file) {
+    const importAll = (file) => inTurn(async () => {
+      say('Reading the file…');
       let text = '';
       if (file.size <= Library.MAX_FILE) {
         try {
@@ -342,7 +402,7 @@ const LibraryPanel = (() => {
           // Not a text, which is no file of ours.
         }
       }
-      const { count, renamed, error } = file.size > Library.MAX_FILE ? { error: 'The file is over the 20 MB limit.' } : library.importFile(text);
+      const { count, renamed, error } = file.size > Library.MAX_FILE ? { error: Library.FILE_TOO_BIG } : await library.importFile(text);
       if (error) {
         say(error);
         return;
@@ -350,7 +410,7 @@ const LibraryPanel = (() => {
       $('library-search').value = '';
       draw();
       say(`Imported ${count} ${count === 1 ? 'drawing' : 'drawings'}${renamed ? `, ${renamed} with a new name as the old one was taken` : ''}.`);
-    }
+    });
 
     // ===== The dialog =====
 
@@ -389,7 +449,9 @@ const LibraryPanel = (() => {
     $('load-theirs').addEventListener('click', loadTheirs);
     $('keep-mine').addEventListener('click', keepMine);
 
-    return { open, save, check, changed, isChanged };
+    dialog.addEventListener('close', onBusy);
+
+    return { open, save, check, changed, isChanged, isBusy };
   }
 
   return { create };

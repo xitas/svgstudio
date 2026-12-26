@@ -23,8 +23,10 @@ const copied = (page) => page.evaluate(() => window.copied);
 // The open drawing as a new tab would find it: its name, how many shapes it has,
 // and which saved version it comes from.
 const stored = (page) =>
-  page.evaluate(() => {
-    const work = JSON.parse(localStorage.getItem('svgstudio.drawing'));
+  page.evaluate(async () => {
+    const inDatabase = await Store.create(() => indexedDB).read(['work'], (tx) => tx.get('work', 'drawing'));
+    const all = [localStorage.getItem('svgstudio.drawing'), inDatabase ?? null].map(JSON.parse).filter(Boolean);
+    const [work = null] = all.sort((one, other) => other.time - one.time);
     return work && { name: work.name, shapes: work.project.document.children.length, rev: work.origin?.rev ?? null };
   });
 
@@ -235,14 +237,14 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
 
   await test.step('says when the storage is full, and loses nothing', async () => {
     await page.evaluate(() => {
-      const { setItem } = Storage.prototype;
-      Storage.prototype.setItem = function (key, value) {
-        if (key === 'svgstudio.drawings') throw new DOMException('Full', 'QuotaExceededError');
-        setItem.call(this, key, value);
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === 'projects') throw new DOMException('Full', 'QuotaExceededError');
+        return put.call(this, value, key);
       };
     });
     await box.locator('#library-save').click();
-    await expect(status).toContainText('storage is full');
+    await expect(status).toContainText('no more room for drawings');
     await expect(state).toHaveText('Second · unsaved changes');
     await expect(rows).toHaveCount(2);
   });

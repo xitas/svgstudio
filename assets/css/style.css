@@ -563,6 +563,11 @@ button.menu-item:hover {
   margin: 0.75rem 1.25rem 0;
 }
 
+#library-space {
+  flex: 1 1 100%;
+  font-size: 0.875rem;
+}
+
 /* Says that something is done, for a moment. */
 .toast {
   position: fixed;

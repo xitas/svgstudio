@@ -14,8 +14,9 @@ const CodePanel = (() => {
 
   const shorten = (text) => (text.length <= LONGEST ? text : `${text.slice(0, LONGEST)}… (${Dom.sizeText(text.length - LONGEST)} more)`);
 
-  // options() returns those for SvgWrite.
-  function create(editor, { options }) {
+  // options() returns those for SvgWrite. onEdit() is called when editing starts or
+  // ends.
+  function create(editor, { options, onEdit }) {
     const code = $('code');
     const lines = []; // { node, text, path, isOn }
     let selected = null;
@@ -164,6 +165,7 @@ const CodePanel = (() => {
       $('code-editor').hidden = !isOn;
       code.hidden = $('code-settings').hidden = isOn;
       selected = null;
+      onEdit();
       if (isOn) {
         fill();
         field.scrollTop = field.scrollLeft = 0;
@@ -204,7 +206,7 @@ const CodePanel = (() => {
       Dom.flash(currentTarget, (await Dom.copy(text())) ? 'Copied' : 'Copying failed');
     });
 
-    return { render, show, text, apply };
+    return { render, show, text, apply, isEditing: () => isEditing };
   }
 
   return { create };

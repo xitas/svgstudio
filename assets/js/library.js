@@ -1,23 +1,29 @@
 'use strict';
 
-// The saved drawings, in localStorage under one key. Every change starts from
-// what is stored now, so that two open pages don't undo each other's work. A
-// change that can't be stored is not made, and says so. No DOM.
+// The saved drawings, in the database of store.js. Every change reads what is
+// stored and writes in one go, so that two open pages can't undo each other's work.
+// A change that can't be stored is not made, and says so. No DOM.
 //
-// A drawing is { id, rev, name, project, created, updated }, with the project as
-// SvgWrite makes it. `rev` goes up with every change: a page that knows an older
-// one has missed what another page saved.
+// The list has an entry for each drawing: { id, rev, name, created, updated, size }.
+// `rev` goes up with every change: a page that knows an older one has missed what
+// another page saved. The drawing itself is kept apart, as the text of its project,
+// and is only read when it is needed. `size` is the bytes of that text.
 const Library = (() => {
-  const KEY = 'svgstudio.drawings';
-  const DAMAGED_KEY = 'svgstudio.drawings-damaged';
+  const LIST = 'list';
+  const UNREADABLE = 'unreadable';
+  const OLD_KEY = 'svgstudio.drawings'; // In localStorage, where they were at first.
   const APP = 'SVGStudio';
   const VERSION = 1;
-  const MAX_DRAWINGS = 500;
-  const MAX_FILE = 20 * 1024 * 1024;
+  const MAX_DRAWINGS = 2000;
+  const MAX_SIZE = 200_000_000; // Bytes of all drawings.
+  const MAX_FILE = 210_000_000; // So that a file with all of them can be imported.
   const MAX_NAME = 100;
 
-  const FULL = 'This browser’s storage is full or turned off, so nothing was changed. Export your drawings, or delete some.';
-  const TOO_MANY = `There can be at most ${MAX_DRAWINGS} saved drawings.`;
+  const FULL = 'This browser has no more room for drawings, so nothing was changed. Delete some, or export them first.';
+  const BLOCKED = 'This browser doesn’t let the app store drawings, so nothing was changed. Export them to keep them.';
+  const TOO_MANY = `There can be at most ${MAX_DRAWINGS.toLocaleString('en')} saved drawings.`;
+  const TOO_BIG = `The saved drawings can take at most ${MAX_SIZE / 1e6} MB together.`;
+  const FILE_TOO_BIG = `The file is over the ${MAX_FILE / 1e6} MB limit.`;
   const NOT_A_FILE = 'This is not a file with exported drawings.';
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -25,19 +31,23 @@ const Library = (() => {
   const isDate = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(value) && !Number.isNaN(Date.parse(value));
   const hasOnly = (value, keys) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 
-  // The document of a drawing, or null when it is damaged.
-  function docOf(entry) {
+  const textOf = (doc) => JSON.stringify(SvgWrite.projectOf(doc));
+  const sizeOf = (text) => new TextEncoder().encode(text).length;
+  const totalOf = (entries) => entries.reduce((sum, { size }) => sum + size, 0);
+
+  // The document in the text of a project, or null when it is damaged.
+  function docOf(text) {
     try {
-      return SvgWrite.readProject(entry.project);
+      return SvgWrite.readProject(JSON.parse(text));
     } catch (error) {
-      if (!(error instanceof SvgDoc.DocError)) throw error;
+      if (!(error instanceof SvgDoc.DocError || error instanceof SyntaxError)) throw error;
       return null;
     }
   }
 
   // The name, or with " (2)" or a higher number when it is taken.
   function freeName(name, taken) {
-    const used = new Set(taken);
+    const used = taken instanceof Set ? taken : new Set(taken);
     if (!used.has(name)) return name;
     const base = name.replace(/ \(\d+\)$/, '');
     for (let number = 2; ; number++) {
@@ -47,10 +57,15 @@ const Library = (() => {
     }
   }
 
+  // Whether something in localStorage was a saved drawing. What is drawn in it is
+  // only checked when it is opened.
+  const isOldEntry = (entry) =>
+    isObject(entry) && typeof entry.id === 'string' && Number.isSafeInteger(entry.rev) && isName(entry.name) && isObject(entry.project) && isDate(entry.created) && isDate(entry.updated);
+
   // Reads an exported file. Returns { entries } or { error }: a file with any
   // mistake is refused as a whole.
   function parseFile(text) {
-    if (text.length > MAX_FILE) return { error: 'The file is over the 20 MB limit.' };
+    if (text.length > MAX_FILE) return { error: FILE_TOO_BIG };
     let file;
     try {
       file = JSON.parse(text.replace(/^\ufeff/, ''));
@@ -70,7 +85,7 @@ const Library = (() => {
       if (!isName(name)) return fail('the name');
       if (!isDate(created) || !isDate(updated)) return fail('a date');
       try {
-        entries.push({ name: name.trim(), project: SvgWrite.projectOf(SvgWrite.readProject(given.project)), created, updated });
+        entries.push({ name: name.trim(), text: textOf(SvgWrite.readProject(given.project)), created, updated });
       } catch (error) {
         if (!(error instanceof SvgDoc.DocError)) throw error;
         return fail(error.message);
@@ -79,55 +94,46 @@ const Library = (() => {
     return { entries };
   }
 
-  // getStorage() returns localStorage, or throws. `now` and `newId` can be
-  // replaced in tests.
-  function create(getStorage, { now = () => new Date().toISOString(), newId = () => crypto.getRandomValues(new Uint32Array(4)).join('-') } = {}) {
-    let last = { raw: null, result: { entries: [], damaged: false } }; // Reading it takes a while.
+  // onChange() is called after a change is stored, to tell other tabs. `now` and
+  // `newId` can be replaced in tests.
+  function create(store, { onChange = () => {}, now = () => new Date().toISOString(), newId = () => crypto.getRandomValues(new Uint32Array(4)).join('-') } = {}) {
+    let known = []; // The list as it was read last.
+    let isKnown = false;
 
-    // Whether something is a saved drawing. What is drawn in it is only checked
-    // when it is opened.
-    const isEntry = (entry) =>
-      isObject(entry) && typeof entry.id === 'string' && Number.isSafeInteger(entry.rev) && isName(entry.name) && isObject(entry.project) && isDate(entry.created) && isDate(entry.updated);
-
-    // Returns { entries, damaged }: `damaged` when something stored could not be
-    // read.
-    function read() {
-      let raw;
+    // Reads the list again, after another tab changed it.
+    async function refresh() {
       try {
-        raw = getStorage().getItem(KEY);
+        known = (await store.read(['library'], (tx) => tx.get('library', LIST))) ?? [];
+        isKnown = true;
       } catch {
-        raw = null;
+        // It stays as it was.
       }
-      if (raw === last.raw) return last.result;
-      let result = { entries: [], damaged: raw !== null };
-      try {
-        const { version, drawings } = JSON.parse(raw) ?? {};
-        if (version === VERSION && Array.isArray(drawings)) {
-          const entries = drawings.filter(isEntry);
-          result = { entries, damaged: entries.length < drawings.length };
-        }
-      } catch {
-        // Not JSON.
-      }
-      last = { raw, result };
-      return result;
     }
 
-    // Changes the list with change(entries), which returns { entries, … }, or
-    // something else to change nothing. Adds an error when it can't be stored.
-    function update(change) {
-      const { entries, damaged } = read();
-      const { raw } = last;
-      const result = change(entries);
-      if (!result.entries) return result;
-      if (result.entries.length > MAX_DRAWINGS) return { error: TOO_MANY };
+    // Changes the list with change(entries, tx). That returns { entries, … }, with
+    // the `texts` to store and the ids that are `gone`, or something else to change
+    // nothing. Resolves to the same without the texts, or to { error }.
+    async function update(change) {
+      let result;
       try {
-        const storage = getStorage();
-        // What can't be read is put aside, not overwritten.
-        if (damaged) storage.setItem(DAMAGED_KEY, raw);
-        storage.setItem(KEY, JSON.stringify({ version: VERSION, drawings: result.entries }));
-      } catch {
-        return { error: FULL };
+        result = await store.run(['library', 'projects'], async (tx) => {
+          const before = (await tx.get('library', LIST)) ?? [];
+          const { texts = [], gone = [], ...made } = await change(before, tx);
+          if (!made.entries) return made;
+          if (made.entries.length > MAX_DRAWINGS) return { error: TOO_MANY };
+          if (totalOf(made.entries) > Math.max(MAX_SIZE, totalOf(before))) return { error: TOO_BIG };
+          for (const [id, text] of texts) tx.put('projects', id, text);
+          for (const id of gone) tx.remove('projects', id);
+          tx.put('library', LIST, made.entries);
+          return made;
+        });
+      } catch (error) {
+        return { error: error?.name === 'QuotaExceededError' ? FULL : BLOCKED };
+      }
+      if (result.entries) {
+        known = result.entries;
+        isKnown = true;
+        onChange();
       }
       return result;
     }
@@ -135,82 +141,173 @@ const Library = (() => {
     const namesOf = (entries, except) => entries.filter(({ id }) => id !== except).map(({ name }) => name);
     const cleanName = (name) => name.trim().slice(0, MAX_NAME).trim() || 'Untitled';
     const GONE = { isGone: true, error: 'This drawing is no longer saved.' };
+    const LOST = { error: 'This drawing can’t be read.' };
 
     const change = (id, edit) =>
       update((entries) => {
         const at = entries.findIndex((entry) => entry.id === id);
         if (at < 0) return GONE;
-        const edited = edit(entries[at], entries);
+        const { texts, ...edited } = edit(entries[at], entries);
         if (!edited.id) return edited;
         const entry = { ...edited, rev: entries[at].rev + 1, updated: now() };
-        return { entries: entries.with(at, entry), entry };
+        return { entries: entries.with(at, entry), entry, texts };
       });
 
-    const fresh = (name, project) => ({ id: newId(), rev: 1, name, project, created: now(), updated: now() });
+    const fresh = (name, text) => ({ id: newId(), rev: 1, name, created: now(), updated: now(), size: sizeOf(text) });
+
+    // Moves the drawings that were saved in localStorage. They are only removed
+    // there after they were read back from the database. An older version of the
+    // page, still open in a tab, may save there again: then what is newer is taken
+    // over the next time. Returns { moved, isDamaged } or { error }.
+    async function migrate(getStorage) {
+      let raw = null;
+      try {
+        raw = getStorage().getItem(OLD_KEY);
+      } catch {
+        // Nothing can be there.
+      }
+      if (raw === null) return { moved: 0, isDamaged: false };
+      let old = [];
+      let isDamaged = true;
+      try {
+        const { version, drawings } = JSON.parse(raw) ?? {};
+        if (version === 1 && Array.isArray(drawings)) {
+          old = drawings.filter(isOldEntry);
+          isDamaged = old.length < drawings.length;
+        }
+      } catch {
+        // Not JSON.
+      }
+      const texts = new Map();
+      const result = await update((entries, tx) => {
+        const next = [...entries];
+        const names = new Set(namesOf(entries));
+        const added = [];
+        for (const { id, rev, name, project, created, updated } of old) {
+          const at = next.findIndex((entry) => entry.id === id);
+          if (at >= 0 && next[at].rev >= rev) continue;
+          const text = JSON.stringify(project);
+          texts.set(id, text);
+          const entry = { id, rev, name, created, updated, size: sizeOf(text) };
+          if (at >= 0) next[at] = { ...entry, name: next[at].name };
+          else {
+            entry.name = freeName(name, names);
+            names.add(entry.name);
+            added.push(entry);
+          }
+        }
+        if (isDamaged) tx.put('library', UNREADABLE, raw);
+        return { entries: [...added, ...next], texts };
+      });
+      if (result.error) return { error: result.error };
+      try {
+        const isThere = await store.read(['library', 'projects'], async (tx) => {
+          const ids = new Set(((await tx.get('library', LIST)) ?? []).map(({ id }) => id));
+          for (const [id, text] of texts) if (!ids.has(id) || (await tx.get('projects', id)) !== text) return false;
+          return true;
+        });
+        // Not when another tab saved there in the meantime.
+        if (isThere && getStorage().getItem(OLD_KEY) === raw) getStorage().removeItem(OLD_KEY);
+      } catch {
+        // The old ones stay, and are compared again the next time.
+      }
+      return { moved: texts.size, isDamaged };
+    }
+
+    // One drawing as { entry, doc }, straight from the database. No entry when it is
+    // gone, and no doc when it can't be read.
+    async function open(id) {
+      try {
+        const [entries, text] = await store.read(['library', 'projects'], async (tx) => [(await tx.get('library', LIST)) ?? [], await tx.get('projects', id)]);
+        const entry = entries.find((one) => one.id === id) ?? null;
+        return { entry, doc: entry && docOf(text) };
+      } catch {
+        return { entry: known.find((one) => one.id === id) ?? null, doc: null };
+      }
+    }
 
     return {
-      list: () => read().entries,
-      damaged: () => read().damaged,
-      get: (id) => read().entries.find((entry) => entry.id === id) ?? null,
-      // Each returns { entry } or { error }.
+      refresh,
+      migrate,
+      open,
+      // As of the last change or refresh().
+      list: () => known,
+      get: (id) => known.find((entry) => entry.id === id) ?? null,
+      size: () => totalOf(known),
+      isKnown: () => isKnown,
+      // Each resolves to { entry } or { error }.
       add: (name, doc) =>
         update((entries) => {
-          const entry = fresh(freeName(cleanName(name), namesOf(entries)), SvgWrite.projectOf(doc));
-          return { entries: [entry, ...entries], entry };
+          const text = textOf(doc);
+          const entry = fresh(freeName(cleanName(name), namesOf(entries)), text);
+          return { entries: [entry, ...entries], entry, texts: [[entry.id, text]] };
         }),
       // Saves over the version `rev`. When there is a newer one, nothing is
-      // changed and it returns { conflict: true }.
+      // changed and it resolves to { conflict: true }.
       save: (id, rev, name, doc) =>
-        change(id, (entry, entries) =>
-          entry.rev === rev ? { ...entry, name: freeName(cleanName(name), namesOf(entries, id)), project: SvgWrite.projectOf(doc) } : { conflict: true },
-        ),
+        change(id, (entry, entries) => {
+          if (entry.rev !== rev) return { conflict: true };
+          const text = textOf(doc);
+          return { ...entry, name: freeName(cleanName(name), namesOf(entries, id)), size: sizeOf(text), texts: [[id, text]] };
+        }),
       rename: (id, name) => change(id, (entry, entries) => ({ ...entry, name: freeName(cleanName(name), namesOf(entries, id)) })),
       duplicate: (id) =>
-        update((entries) => {
+        update(async (entries, tx) => {
           const at = entries.findIndex((entry) => entry.id === id);
           if (at < 0) return GONE;
-          const entry = fresh(freeName(entries[at].name, namesOf(entries)), entries[at].project);
-          return { entries: entries.toSpliced(at + 1, 0, entry), entry };
+          const text = await tx.get('projects', id);
+          if (typeof text !== 'string') return LOST;
+          const entry = fresh(freeName(entries[at].name, namesOf(entries)), text);
+          return { entries: entries.toSpliced(at + 1, 0, entry), entry, texts: [[entry.id, text]] };
         }),
-      // Returns { entry, at } for restore().
+      // Resolves to { entry, at, text } for restore().
       remove: (id) =>
-        update((entries) => {
+        update(async (entries, tx) => {
           const at = entries.findIndex((entry) => entry.id === id);
-          return at < 0 ? GONE : { entries: entries.toSpliced(at, 1), entry: entries[at], at };
+          return at < 0 ? GONE : { entries: entries.toSpliced(at, 1), entry: entries[at], at, text: await tx.get('projects', id), gone: [id] };
         }),
-      restore: ({ entry, at }) =>
+      restore: ({ entry, at, text }) =>
         update((entries) => {
           if (entries.some(({ id }) => id === entry.id)) return { error: 'It is already back.' };
           const back = { ...entry, name: freeName(entry.name, namesOf(entries)) };
-          return { entries: entries.toSpliced(at, 0, back), entry: back };
+          return { entries: entries.toSpliced(at, 0, back), entry: back, texts: text === undefined ? [] : [[entry.id, text]] };
         }),
-      // Returns { count, renamed } or { error }.
-      importFile(text) {
-        const { entries: added, error } = parseFile(text);
+      // Resolves to { count, renamed } or { error }.
+      async importFile(source) {
+        const { entries: added, error } = parseFile(source);
         if (error) return { error };
         let renamed = 0;
-        const result = update((entries) => {
+        const result = await update((entries) => {
           if (entries.length + added.length > MAX_DRAWINGS) return { error: `Nothing was imported. ${TOO_MANY}` };
-          const names = namesOf(entries);
-          const made = added.map((entry) => {
-            const name = freeName(entry.name, names);
-            if (name !== entry.name) renamed++;
-            names.push(name);
-            return { id: newId(), rev: 1, ...entry, name };
+          renamed = 0;
+          const names = new Set(namesOf(entries));
+          const texts = [];
+          const made = added.map(({ name: wanted, text, created, updated }) => {
+            const name = freeName(wanted, names);
+            if (name !== wanted) renamed++;
+            names.add(name);
+            const entry = { id: newId(), rev: 1, name, created, updated, size: sizeOf(text) };
+            texts.push([entry.id, text]);
+            return entry;
           });
-          return { entries: [...made, ...entries] };
+          return { entries: [...made, ...entries], texts };
         });
-        return result.error ? result : { count: added.length, renamed };
+        return result.error ? { error: result.error } : { count: added.length, renamed };
       },
-      // Returns { text, count, left }, where `left` counts damaged drawings that
-      // would make the file unusable.
-      exportFile() {
-        const { entries } = read();
-        const drawings = entries.flatMap((entry) => {
-          const doc = docOf(entry);
-          return doc ? [{ name: entry.name, project: SvgWrite.projectOf(doc), created: entry.created, updated: entry.updated }] : [];
-        });
-        return { text: `${JSON.stringify({ app: APP, version: VERSION, drawings })}\n`, count: drawings.length, left: entries.length - drawings.length };
+      // Resolves to { parts, count, left }: the file in parts, as one text could be
+      // too long, and how many drawings can't be read, which would make the file
+      // unusable.
+      async exportFile() {
+        await refresh();
+        const parts = [];
+        let left = 0;
+        for (const { id } of known) {
+          const { entry, doc } = await open(id);
+          if (!doc) left++;
+          else parts.push(`${parts.length ? ',' : ''}{"name":${JSON.stringify(entry.name)},"project":${textOf(doc)},"created":"${entry.created}","updated":"${entry.updated}"}`);
+        }
+        const count = parts.length;
+        return { parts: [`{"app":"${APP}","version":${VERSION},"drawings":[`, ...parts, ']}\n'], count, left };
       },
     };
   }
@@ -229,5 +326,5 @@ const Library = (() => {
     return saved.rev === known.rev ? 'nothing' : 'conflict';
   }
 
-  return { KEY, MAX_FILE, MAX_DRAWINGS, MAX_NAME, FULL, isName, docOf, parseFile, create, search, compare };
+  return { OLD_KEY, MAX_FILE, MAX_SIZE, MAX_DRAWINGS, MAX_NAME, FULL, BLOCKED, TOO_BIG, FILE_TOO_BIG, isName, docOf, parseFile, create, search, compare };
 })();

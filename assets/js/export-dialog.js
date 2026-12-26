@@ -5,8 +5,9 @@ const ExportDialog = (() => {
   const { $ } = Dom;
   const SCALES = { 1: '1×', 2: '2×', 4: '4×', custom: 'Custom' };
 
-  // codeOptions() returns { decimals, pretty }. beforeOpen() is called first.
-  function create(editor, { codeOptions, beforeOpen }) {
+  // codeOptions() returns { decimals, pretty }. beforeOpen() is called first, and
+  // onBusy() when isBusy() has changed.
+  function create(editor, { codeOptions, beforeOpen, onBusy }) {
     const dialog = $('export-dialog');
     const checks = { 'export-hidden': false, 'export-background': true, 'png-background': true }; // As they are at first.
     const isOn = (id) => Settings.get(id, checks[id]) === true;
@@ -79,10 +80,12 @@ const ExportDialog = (() => {
       const size = pictureSize();
       const name = SvgExport.fileName(editor.name, 'png');
       isDrawing = true;
+      onBusy();
       render();
       say('Drawing the picture…');
       const blob = await draw(size).catch(() => null); // Null too when there is not enough memory.
       isDrawing = false;
+      onBusy();
       render();
       if (!blob) {
         say('This browser couldn’t make the picture. A smaller one may work.');
@@ -125,6 +128,7 @@ const ExportDialog = (() => {
       },
       render,
       downloadCode,
+      isBusy: () => isDrawing,
     };
   }
 

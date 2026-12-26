@@ -87,6 +87,12 @@ function watch(context, baseURL, problems) {
 
 // Every test also checks that nothing goes wrong and nothing is requested.
 const test = base.extend({
+  // Without service workers, which would answer instead of the route below. They
+  // have their own tests, in offline.spec.js.
+  context: async ({ context }, use) => {
+    await context.addInitScript(() => delete Navigator.prototype.serviceWorker);
+    await use(context);
+  },
   page: async ({ page }, use) => {
     await page.route('**/assets/css/tokens.css', async (route) => {
       const response = await route.fetch();

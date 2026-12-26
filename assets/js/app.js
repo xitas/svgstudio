@@ -1,7 +1,8 @@
 'use strict';
 
-// Connects the page's controls to the modules behind them.
-const App = (() => {
+// Connects the page's controls to the modules behind them. It waits for the
+// database once, at the start, so that the page opens with the last drawing.
+(async () => {
   const SAVE_MS = 300;
   const WIDE = '(min-width: 75rem)'; // Room for the code beside the rest.
   const PHONE = '(max-width: 40rem)';
@@ -13,7 +14,7 @@ const App = (() => {
   // can't say it either, so inside a frame the app does not start.
   if (window.top !== window.self) {
     refuseFrame();
-    return {};
+    return;
   }
 
   const { $ } = Dom;
@@ -55,12 +56,19 @@ const App = (() => {
   // drawing of the other when they are loaded again.
   const TAB_KEY = 'svgstudio.drawing';
   const PREVIOUS_KEY = 'svgstudio.previous';
-  const library = Library.create(() => window.localStorage);
+  const getStorage = () => window.localStorage;
+  const store = Store.create(() => window.indexedDB);
+  const lastWork = Work.create(store, getStorage);
+  // The setting tells the other tabs, see library-panel.js.
+  const library = Library.create(store, { onChange: () => Settings.set('library-changed', `${Date.now()} ${Math.random()}`) });
   let hasSaveProblem = false;
+  let saveCount = 0;
   let saveTimer = null;
   let previous = null; // What was open before a shared link or a saved drawing.
   let opened = null; // The document that took its place.
   let isStarted = false; // Until then, what is stored stays as it is.
+  let pwa = null;
+  const showBusy = () => pwa?.refresh();
 
   function readTab(key) {
     try {
@@ -85,45 +93,56 @@ const App = (() => {
     return { name, project: SvgWrite.projectOf(doc), origin: origin && { id: origin.id, rev: origin.rev, name: origin.name } };
   }
 
-  function unpack({ name, project, origin: from }) {
+  function isReadable(work) {
+    try {
+      SvgWrite.readProject(work.project);
+      return true;
+    } catch (error) {
+      if (!(error instanceof SvgDoc.DocError)) throw error;
+      return false;
+    }
+  }
+
+  async function unpack({ name, project, origin: from }) {
     const doc = SvgWrite.readProject(project);
-    const entry = typeof from?.id === 'string' ? library.get(from.id) : null;
+    const { entry, doc: saved } = typeof from?.id === 'string' ? await library.open(from.id) : {};
     let origin = null;
     if (entry && Number.isSafeInteger(from.rev)) {
-      const isSame = entry.rev === from.rev && JSON.stringify(Library.docOf(entry)) === JSON.stringify(doc);
+      const isSame = entry.rev === from.rev && JSON.stringify(saved) === JSON.stringify(doc);
       origin = { id: entry.id, rev: from.rev, name: isSame ? entry.name : String(from.name), doc: isSame ? doc : null };
     }
     return { doc, origin, name: String(name).slice(0, 100) };
   }
 
-  function restore() {
+  async function restore() {
     const mine = readTab(TAB_KEY);
-    for (const saved of [mine, Settings.get('drawing')]) {
-      if (!saved) continue;
-      try {
-        const work = unpack(saved);
-        if (saved.isOpened) opened = work.doc;
-        return work;
-      } catch (error) {
-        if (!(error instanceof SvgDoc.DocError)) throw error;
-        notify('The drawing saved on this device can’t be read, so this is a new one.');
-      }
+    const { work: last, isDamaged } = await lastWork.load(isReadable);
+    const work = mine && isReadable(mine) ? mine : last;
+    if (!work) {
+      if (isDamaged || mine) notify('The drawing saved on this device can’t be read, so this is a new one.');
+      return {};
     }
-    return {};
+    const start = await unpack(work);
+    if (work === mine && mine.isOpened) opened = start.doc;
+    return start;
   }
 
-  function save() {
+  // When the page is left, or a new tab may follow, `isLeaving` stores it at once.
+  async function save({ isLeaving = false } = {}) {
     if (saveTimer === null) return;
     clearTimeout(saveTimer);
     saveTimer = null;
     const work = pack();
     writeTab(TAB_KEY, { ...work, isOpened: editor.doc === opened });
-    const isSaved = Settings.set('drawing', work);
+    const count = ++saveCount;
+    const isSaved = await lastWork.save(work, { isLeaving });
+    if (count !== saveCount) return;
     if (!isSaved && !hasSaveProblem) {
-      notify('This drawing can’t be saved on this device: it is too big, or the browser blocks saving. Export it to keep it.');
+      notify('This drawing can’t be saved on this device: the browser has no more room, or blocks saving. Export it to keep it.');
     }
     if (isSaved && hasSaveProblem) notify('');
     hasSaveProblem = !isSaved;
+    showBusy();
   }
 
   function saveSoon() {
@@ -132,11 +151,19 @@ const App = (() => {
   }
   const saveNow = () => {
     code.apply();
-    save();
+    save({ isLeaving: true });
   };
   // Leaving the tab in any way doesn't wait for the pause.
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());
+
+  // Asks the browser not to delete the drawings when the device runs out of space.
+  // Some browsers ask the person, so only once, and when there is something to keep.
+  function askToKeep() {
+    if (Settings.get('persist-asked') === true) return;
+    Settings.set('persist-asked', true);
+    navigator.storage?.persist?.().catch(() => {});
+  }
 
   // ===== Settings =====
 
@@ -180,7 +207,11 @@ const App = (() => {
 
   // ===== The parts of the page =====
 
-  const restored = restore();
+  const { moved, isDamaged: hasUnreadable, error: moveProblem } = await library.migrate(getStorage);
+  await library.refresh();
+  if (moveProblem) notify(`The saved drawings from before can’t be moved to their new place. They stay where they are, and the next start tries again. ${moveProblem}`);
+  else if (hasUnreadable) notify(`${moved ? 'Some' : 'The'} saved drawings from before can’t be read. They are kept aside in this browser’s database.`);
+  const restored = await restore();
   const editor = Editor.create({ ...restored, onChange: showChange });
   const preview = Preview.create($('stage'), editor, {
     options: codeOptions,
@@ -205,15 +236,19 @@ const App = (() => {
   const arrange = ArrangeBar.create(editor, { onAct: act });
   $('menu-arrange').append(arrange.node);
   const shapes = ShapesRow.create($('chips'), $('chip-menu'), editor, { onAct: act });
-  const code = CodePanel.create(editor, { options: codeOptions });
-  const exporting = ExportDialog.create(editor, { codeOptions, beforeOpen: () => code.apply() });
+  const code = CodePanel.create(editor, { options: codeOptions, onEdit: showBusy });
+  const exporting = ExportDialog.create(editor, { codeOptions, beforeOpen: () => code.apply(), onBusy: showBusy });
   const drawings = LibraryPanel.create(editor, library, {
     beforeSave: () => code.apply(),
     beforeOpen: keepPrevious,
     onOpened(name) {
       showOpened(`“${name}” opened.`);
     },
-    onSaved: save, // Without a pause, so that a new tab opens this version.
+    onBusy: showBusy,
+    onSaved() {
+      save({ isLeaving: true }); // So that a new tab opens this version.
+      askToKeep();
+    },
     onChange: showUnsaved,
     notify,
   });
@@ -537,20 +572,17 @@ const App = (() => {
 
   function findPrevious() {
     const found = readTab(PREVIOUS_KEY);
-    try {
-      if (found) unpack(found);
-      previous = found;
-    } catch (error) {
-      if (!(error instanceof SvgDoc.DocError)) throw error;
-    }
+    if (found && isReadable(found)) previous = found;
     showPrevious();
   }
 
-  function restorePrevious() {
+  async function restorePrevious() {
     openMenu(false);
-    preview.pen.drop();
-    const { doc, name, origin } = unpack(previous);
+    const work = previous;
+    if (!work) return;
     previous = null;
+    const { doc, name, origin } = await unpack(work);
+    preview.pen.drop();
     writeTab(PREVIOUS_KEY, null);
     showPrevious();
     editor.replace(doc, name, origin);
@@ -632,10 +664,12 @@ const App = (() => {
 
   let waiting = null; // A drawing that was read and is to replace this one.
   let importCount = 0;
+  let importsRunning = 0;
 
   function askToReplace(next) {
     waiting = next;
     $('replace-confirm').hidden = !next;
+    showBusy();
     if (!next) return;
     $('replace-text').textContent = `Replace this drawing with “${next.name}”? Undo brings it back until you close the page.`;
     $('replace-yes').focus();
@@ -651,19 +685,24 @@ const App = (() => {
     $('stage').focus();
   }
 
+  const nameOfFile = ({ name }) => name.replace(/\.(svg|json)$/i, '').slice(0, 100).trim() || Editor.UNTITLED;
+
   async function importFile(file) {
     const turn = ++importCount;
     askToReplace(null);
     notify('');
     // Only the start of a file that is too large, which is enough to refuse it.
+    importsRunning++;
     const text = await file.slice(0, SvgRead.MAX_BYTES + 1).text().catch(() => null);
+    importsRunning--;
+    showBusy();
     if (turn !== importCount) return;
     const { doc, summary, error } = text === null ? { error: 'The file can’t be opened' } : SvgRead.read(text);
     if (error) {
       notify(`“${file.name}” wasn’t imported. ${error}`);
       return;
     }
-    const next = { doc, summary, name: file.name.replace(/\.svg$/i, '').slice(0, 100) || Editor.UNTITLED };
+    const next = { doc, summary, name: nameOfFile(file) };
     if (editor.doc.children.length) askToReplace(next);
     else useImported(next);
   }
@@ -716,7 +755,7 @@ const App = (() => {
     const command = event.ctrlKey || event.metaKey;
     let action = null;
     if (command && !altKey && !shiftKey && key.toLowerCase() === 's') {
-      action = () => drawings.save() && Dom.flash($('drawings-label'), 'Saved');
+      action = async () => (await drawings.save()) && Dom.flash($('drawings-label'), 'Saved');
     } else if (altKey && !command && !shiftKey && place === 'KeyL') {
       if (Shortcuts.isMac && Dom.isTyping(target)) return false; // It types a character there.
       action = openShare;
@@ -789,5 +828,4 @@ const App = (() => {
   isStarted = true;
   openShared();
   window.addEventListener('hashchange', openShared);
-  return {};
 })();
