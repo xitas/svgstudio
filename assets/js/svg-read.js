@@ -697,5 +697,5 @@ const SvgRead = (() => {
     }
   }
 
-  return { read, parseTransform };
+  return { MAX_BYTES, read, parseTransform };
 })();
