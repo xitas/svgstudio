@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
+  <!-- Written by tools/sw-version.js. -->
+  <meta name="svgstudio-version" content="751f9d67be81">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>SVGStudio</title>
@@ -11,7 +13,9 @@
   <!-- theme.js keeps these in step with the chosen theme. -->
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f2" data-bg="#f2f2f2">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1c1c" data-bg="#1c1c1c">
+  <link rel="icon" href="assets/icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="assets/css/tokens.css">
   <link rel="stylesheet" href="assets/css/style.css">
   <!-- Loaded before the body so the saved theme applies before first paint. -->
@@ -23,22 +27,26 @@
   <div class="app" id="app" data-tab="shape">
     <header class="site-header">
       <div class="brand">
-        <!-- A placeholder until the app has its own logo. The same drawing is in assets/icons/favicon.svg. -->
-        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9.5 20.5C9.5 13 22.5 19 22.5 11.5M7 20.5h5v5H7zM20 6.5h5v5h-5z" class="logo-lines"/></svg>
+        <!-- The mark of assets/icons/icon.svg. -->
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M10 19C10 11.5 22 20.5 22 13M7 19h6v6H7zM19 7h6v6h-6z" class="logo-lines"/></svg>
         <h1 class="site-title">SVGStudio</h1>
-        <span class="pill" title="Your drawings stay on this device."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Stays on this device</span>
+        <span class="pill" id="privacy-pill" title="Your drawings stay on this device."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Stays on this device</span>
         <div class="document">
           <input type="text" id="document-name" aria-label="Name of the drawing" title="Name of the drawing" maxlength="100" spellcheck="false" autocomplete="off">
           <span class="note not-phone" id="document-size"></span>
         </div>
       </div>
       <div class="header-actions">
+        <span class="install-offer" id="install-offer" hidden>
+          <button type="button" class="button ghost" id="install-header">Install app</button>
+          <button type="button" class="icon-button" id="install-dismiss" aria-label="Don’t offer to install again" title="Don’t offer to install again">×</button>
+        </span>
         <button type="button" class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4"/></svg></button>
         <button type="button" class="icon-button not-phone" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4"/></svg></button>
         <button type="button" class="button ghost not-phone" id="drawings"><span id="drawings-label">Drawings</span><span class="dot" id="unsaved" title="Unsaved changes" hidden><span class="sr-only">, unsaved changes</span></span></button>
         <button type="button" class="button ghost not-phone" id="import">Import SVG</button>
         <button type="button" class="button primary" id="export" aria-haspopup="dialog" title="Download or copy the drawing as SVG or PNG">Export</button>
-        <input type="file" id="import-file" accept=".svg,image/svg+xml" aria-label="SVG file to import" tabindex="-1" hidden>
+        <input type="file" id="import-file" accept=".svg,image/svg+xml,.svgstudio,.json" aria-label="File to import" tabindex="-1" hidden>
         <div class="more" id="more-holder">
           <button type="button" id="more" class="icon-button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="more-menu">⋯<span class="dot phone-only" id="unsaved-phone" hidden></span></button>
           <div id="more-menu" class="menu" hidden>
@@ -67,19 +75,26 @@
             <label class="menu-item">Privacy note before sharing<input type="checkbox" id="menu-share-note"></label>
             <button type="button" id="menu-share" class="menu-item" aria-keyshortcuts="Alt+L">Copy share link<span class="menu-key" id="share-key" aria-hidden="true">Alt+L</span></button>
             <button type="button" id="menu-shortcuts" class="menu-item" aria-keyshortcuts="Shift+Slash">Keyboard shortcuts<span class="menu-key" aria-hidden="true">?</span></button>
+            <button type="button" id="menu-install" class="menu-item" hidden>Install app</button>
             <button type="button" id="new-drawing" class="menu-item">New drawing</button>
             <div id="new-confirm" class="confirm" role="alertdialog" aria-labelledby="new-confirm-text" hidden>
               <p id="new-confirm-text">Start with an empty drawing? Undo brings this one back until you close the page.</p>
               <button type="button" id="new-yes" class="button small">Start new</button>
               <button type="button" id="new-no" class="button small ghost">Keep</button>
             </div>
-            <p class="menu-note note">Your drawings stay on this device.</p>
+            <p class="menu-note note" id="menu-privacy">Your drawings stay on this device.</p>
           </div>
         </div>
       </div>
     </header>
 
     <main id="main" tabindex="-1">
+      <div class="update-bar" id="update-bar" role="status" hidden>
+        <span>A new version is ready</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="link" id="update-reload">Reload</button>
+        <span class="note" id="update-note"></span>
+      </div>
       <div class="notice" id="notice" role="alert" hidden>
         <span id="notice-text"></span>
         <button type="button" class="button small" id="notice-restore" hidden>Restore my previous work</button>
@@ -248,9 +263,14 @@
       <input type="search" id="library-search" aria-label="Search the saved drawings" placeholder="Search" autocomplete="off" spellcheck="false">
       <ul class="library-list" id="library-list" aria-label="Saved drawings"></ul>
       <div class="dialog-buttons">
-        <button type="button" class="button" id="library-export">Export all</button>
+        <div class="library-keep">
+          <p class="note" id="library-note"></p>
+          <button type="button" class="button" id="library-export">Export all</button>
+        </div>
         <button type="button" class="button" id="library-import">Import</button>
-        <input type="file" id="library-file" accept=".json,application/json" aria-label="File with drawings" tabindex="-1" hidden>
+        <span class="note" id="library-space"></span>
+        <!-- Any file can be chosen, as phones may not know the extension .svgstudio. -->
+        <input type="file" id="library-file" aria-label="File with drawings" tabindex="-1" hidden>
       </div>
     </dialog>
 
@@ -292,6 +312,8 @@
   <script src="assets/js/example.js"></script>
   <script src="assets/js/svg-export.js"></script>
   <script src="assets/js/code-edit.js"></script>
+  <script src="assets/js/store.js"></script>
+  <script src="assets/js/work.js"></script>
   <script src="assets/js/library.js"></script>
   <script src="assets/js/share.js"></script>
   <script src="assets/js/dom.js"></script>
@@ -308,6 +330,7 @@
   <script src="assets/js/export-dialog.js"></script>
   <script src="assets/js/library-panel.js"></script>
   <script src="assets/js/shortcuts.js"></script>
+  <script src="assets/js/pwa.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

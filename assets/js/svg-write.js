@@ -331,7 +331,9 @@ const SvgWrite = (() => {
   // ===== Project files =====
 
   const projectOf = (doc) => ({ app: 'SVGStudio', version: PROJECT_VERSION, document: doc });
-  const toProject = (doc) => `${JSON.stringify(projectOf(doc))}\n`;
+  // The file has the extension .svgstudio, as a file with saved drawings does. Its
+  // type tells them apart.
+  const toProject = (doc) => `${JSON.stringify({ type: 'project', ...projectOf(doc) })}\n`;
 
   const fail = (message) => {
     throw new SvgDoc.DocError(message);
@@ -342,9 +344,15 @@ const SvgWrite = (() => {
     if (typeof text !== 'string' || text.length > MAX_PROJECT_LENGTH) fail('The project file is too large');
     let project;
     try {
-      project = JSON.parse(text);
+      project = JSON.parse(text.replace(/^\ufeff/, ''));
     } catch {
       fail('This is not a project file');
+    }
+    // Files had no type at first.
+    if (project !== null && typeof project === 'object' && Object.hasOwn(project, 'type')) {
+      const { type, ...rest } = project;
+      if (type !== 'project') fail('This is not a project file');
+      return readProject(rest);
     }
     return readProject(project);
   }

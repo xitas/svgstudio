@@ -23,8 +23,10 @@ const copied = (page) => page.evaluate(() => window.copied);
 // The open drawing as a new tab would find it: its name, how many shapes it has,
 // and which saved version it comes from.
 const stored = (page) =>
-  page.evaluate(() => {
-    const work = JSON.parse(localStorage.getItem('svgstudio.drawing'));
+  page.evaluate(async () => {
+    const inDatabase = await Store.create(() => indexedDB).read(['work'], (tx) => tx.get('work', 'drawing'));
+    const all = [localStorage.getItem('svgstudio.drawing'), inDatabase ?? null].map(JSON.parse).filter(Boolean);
+    const [work = null] = all.sort((one, other) => other.time - one.time);
     return work && { name: work.name, shapes: work.project.document.children.length, rev: work.origin?.rev ?? null };
   });
 
@@ -201,13 +203,13 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
   await test.step('exports all to a file that another browser imports', async () => {
     await page.locator('#drawings').click();
     const file = await download(page, button('Export all'));
-    expect(file.name).toBe('svgstudio-drawings.json');
+    expect(file.name).toBe('drawings.svgstudio');
     const context = await browser.newContext({ baseURL });
     watch(context, baseURL, problems);
     const other = await context.newPage();
     await other.goto('');
     await other.locator('#drawings').click();
-    const give = (text) => other.locator('#library-file').setInputFiles({ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    const give = (text) => other.locator('#library-file').setInputFiles({ name: 'a.svgstudio', mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
     const [said, names] = [other.locator('#library-status'), other.locator('.library-name')];
     const hostile = JSON.parse(file.bytes);
     hostile.drawings[1].project.document.children[0].type = 'script';
@@ -233,16 +235,30 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
     await context.close();
   });
 
+  await test.step('warns only when the browser may really delete them', async () => {
+    const note = page.locator('#library-note');
+    await expect(note).toHaveText('Saved in this browser. Export your drawings now and then to keep a copy of your own.');
+    await expect(page.locator('#library-space')).toHaveText(/ used, .* free$/);
+    await page.evaluate(() => {
+      localStorage.setItem('svgstudio.persist', '"refused"');
+      Object.defineProperty(navigator, 'storage', { value: { estimate: async () => ({ usage: 95e6, quota: 100e6 }), persisted: async () => false } });
+    });
+    await page.keyboard.press('Escape');
+    await page.locator('#drawings').click();
+    await expect(note).toHaveText(/^When the device runs out of space, the browser may delete them\./);
+    await expect(page.locator('#library-space')).toHaveText(/ used, 5\.0 MB free$/);
+  });
+
   await test.step('says when the storage is full, and loses nothing', async () => {
     await page.evaluate(() => {
-      const { setItem } = Storage.prototype;
-      Storage.prototype.setItem = function (key, value) {
-        if (key === 'svgstudio.drawings') throw new DOMException('Full', 'QuotaExceededError');
-        setItem.call(this, key, value);
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === 'projects') throw new DOMException('Full', 'QuotaExceededError');
+        return put.call(this, value, key);
       };
     });
     await box.locator('#library-save').click();
-    await expect(status).toContainText('storage is full');
+    await expect(status).toContainText('no more room for drawings');
     await expect(state).toHaveText('Second · unsaved changes');
     await expect(rows).toHaveCount(2);
   });

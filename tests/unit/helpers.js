@@ -19,13 +19,16 @@ const FILES = {
   Settings: 'settings.js',
   ShapeForm: 'shape-form.js',
   Share: 'share.js',
+  Store: 'store.js',
   SvgCss: 'svg-css.js',
   SvgDoc: 'svg-doc.js',
   SvgExport: 'svg-export.js',
   SvgGeom: 'svg-geom.js',
   SvgRead: 'svg-read.js',
   SvgWrite: 'svg-write.js',
+  SwCore: 'sw-core.js',
   Theme: 'theme.js',
+  Work: 'work.js',
   Xml: 'xml.js',
 };
 

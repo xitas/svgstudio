@@ -302,6 +302,32 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
   await button('Replace').click();
   await expect(chips).toHaveCount(2);
 
+  await test.step('takes files of the app, also older ones, from the button and dropped', async () => {
+    const project = await page.evaluate(() => JSON.parse(SvgWrite.toProject(Example.create())));
+    const { type, ...older } = project;
+    expect(type).toBe('project');
+    for (const [name, content] of [['new.svgstudio', project], ['old.json', older]]) {
+      await importFile(name, JSON.stringify(content));
+      await expect(page.getByRole('alertdialog')).toContainText(/Replace this drawing with “(new|old)”\?/);
+      await button('Replace').click();
+      await expect(chips).toHaveCount(5);
+      await button('Undo').click();
+      await expect(chips).toHaveCount(2);
+    }
+    await importFile('bad.svgstudio', JSON.stringify({ ...project, version: 99 }));
+    await expect(notice).toContainText('“bad.svgstudio” wasn’t imported. This project was made with a newer version');
+    // One from before with several drawings, dropped on the preview.
+    const date = '2026-01-02T03:04:05.678Z';
+    await page.evaluate((text) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([text], 'all.json'));
+      document.getElementById('stage').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    }, JSON.stringify({ app: 'SVGStudio', version: 1, drawings: [{ name: 'One', project: older, created: date, updated: date }] }));
+    await expect(page.locator('#library-status')).toHaveText('Imported 1 drawing.');
+    await page.keyboard.press('Escape');
+    await expect(chips).toHaveCount(2);
+  });
+
   await test.step('a reload brings the drawing back, also right after a change', async () => {
     await chip('Rectangle').click();
     await field('Width').fill('33');
@@ -324,8 +350,12 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
   });
 
   await test.step('says when a drawing is too big to save', async () => {
-    // The rest of the storage, taken by something else.
+    // No room in the database, and the rest of localStorage taken by something else.
     await page.evaluate(() => {
+      window.realPut = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      };
       let filler = '';
       for (let size = 2 ** 23; size >= 1; size /= 2) {
         try {
@@ -338,7 +368,9 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
     });
     await button('Add rectangle').click();
     await expect(notice).toContainText('can’t be saved on this device');
-    await page.evaluate(() => localStorage.removeItem('other'));
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = window.realPut;
+    });
     await button('Undo').click();
     await expect(notice).toBeHidden();
   });
@@ -348,7 +380,9 @@ test('nothing in the header or above the preview overlaps', async ({ page }) => 
   await page.goto('');
   await parts(page).example();
   await page.getByRole('textbox', { name: 'Name of the drawing' }).fill('A badge with quite a long name for its size');
-  for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1280]) {
+  // With the offer to install, and the dot of unsaved changes.
+  await page.evaluate(() => (document.getElementById('install-offer').hidden = false));
+  for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1152, 1280]) {
     await page.setViewportSize({ width, height: 700 });
     const overlaps = await page.evaluate(() => {
       const found = [];
