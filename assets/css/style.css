@@ -1309,7 +1309,9 @@ kbd {
   min-width: 0;
   font-size: 0.875rem;
   text-align: left;
+  text-overflow: ellipsis;
   white-space: pre;
+  overflow: hidden;
 }
 
 .zoom {
@@ -1883,23 +1885,36 @@ kbd {
 }
 
 /* Fewer words in the header before it needs a second line. */
-@media not all and (min-width: 52rem) {
+@media not all and (min-width: 56rem) {
   #document-name {
     width: 7rem;
   }
 
-  #document-size {
+  #document-size,
+  .canvas-background,
+  .zoom-value {
     display: none;
   }
 }
 
-@media (min-width: 56rem) {
+/* The name of the drawing is the title. */
+@media not all and (min-width: 48rem) {
+  .site-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 64rem) {
   .menu-note {
     display: none;
   }
 }
 
-@media not all and (min-width: 56rem) {
+@media not all and (min-width: 64rem) {
   .pill {
     display: none;
   }
@@ -1942,15 +1957,6 @@ kbd {
     flex: 1;
     flex-wrap: nowrap;
     min-width: 0;
-  }
-
-  /* The name of the drawing is the title. */
-  .site-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 
   .document {

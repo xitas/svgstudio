@@ -48,9 +48,42 @@ function parts(page) {
   };
 }
 
+// Every control that can be seen has room for a finger, and nothing is wider than
+// the screen. Also with letters that take hardly any room, as a control must not
+// owe its size to a wide font.
+async function checkSizes(page) {
+  const found = await page.evaluate(() => {
+    const small = [];
+    const narrow = new CSSStyleSheet();
+    narrow.replaceSync('* { letter-spacing: -0.45em !important; }');
+    for (const sheets of [[], [narrow]]) {
+      document.adoptedStyleSheets = sheets;
+      for (const node of document.querySelectorAll('button, select, summary, textarea, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
+        if (!node.checkVisibility()) continue;
+        const { width, height } = node.getBoundingClientRect();
+        const isField = node.matches('input, select, textarea');
+        if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+      }
+    }
+    document.adoptedStyleSheets = [];
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return { small, sideways: scrollWidth > clientWidth };
+  });
+  expect(found).toEqual({ small: [], sideways: false });
+}
+
 // Arial and Liberation Sans, which the CI has, have letters of the same widths,
 // as do the other two. So the page has the same layout on every system.
 const FONTS = { text: 'Arial, "Liberation Sans", sans-serif', mono: '"Courier New", "Liberation Mono", monospace' };
+
+// Collects what goes wrong or leaves the device in any page of a context.
+function watch(context, baseURL, problems) {
+  context.on('weberror', (error) => problems.push(error.error().message));
+  context.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  context.on('request', (request) => {
+    if (!request.url().startsWith(baseURL) && !request.url().startsWith('blob:')) problems.push(request.url());
+  });
+}
 
 // Every test also checks that nothing goes wrong and nothing is requested.
 const test = base.extend({
@@ -63,13 +96,9 @@ const test = base.extend({
     await use(page);
   },
   problems: [
-    async ({ page, baseURL }, use) => {
+    async ({ context, baseURL }, use) => {
       const problems = [];
-      page.on('pageerror', (error) => problems.push(error.message));
-      page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
-      page.on('request', (request) => {
-        if (!request.url().startsWith(baseURL) && !request.url().startsWith('blob:')) problems.push(request.url());
-      });
+      watch(context, baseURL, problems);
       await use(problems);
       expect(problems).toEqual([]);
     },
@@ -77,4 +106,4 @@ const test = base.extend({
   ],
 });
 
-module.exports = { test, expect, parts, pick, CONTROL };
+module.exports = { test, expect, parts, pick, checkSizes, watch, CONTROL };
