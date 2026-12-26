@@ -2,7 +2,8 @@
 
 // Saves the page in both themes at desktop and phone size to screenshots/: empty,
 // with the example, where a shape is selected, with the points of a path, a
-// gradient and a group, and with each dialog and the code being edited.
+// gradient and a group, with each dialog, the code being edited, the offer to install
+// and a new version. Also the icon in several sizes.
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
 const { createServer, listen } = require('./serve.js');
@@ -141,9 +142,27 @@ async function main() {
         await page.getByRole('button', { name: 'Apply' }).click();
         await page.locator('#code-status.is-wrong').waitFor();
         await save('-code-edit');
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        // Only a browser can offer these, so they are shown here by hand.
+        await page.evaluate(() => {
+          for (const id of ['install-offer', 'menu-install', 'update-bar']) document.getElementById(id).hidden = false;
+        });
+        await page.locator('#toast').waitFor({ state: 'hidden' });
+        await save('-install-update');
+        if (isPhone) await save('-install-menu', true);
         await page.close();
       }),
     );
+    const icons = await browser.newPage({ viewport: { width: 860, height: 560 } });
+    await icons.goto(url);
+    await icons.evaluate((sizes) => {
+      const show = ([file, size]) => Dom.make('img', { src: `assets/icons/${file}`, width: size, height: size, alt: '' });
+      document.body.replaceChildren(...sizes.map(show));
+      // Between dark and light, as either could be behind an icon.
+      Object.assign(document.body.style, { display: 'flex', gap: '24px', alignItems: 'end', padding: '24px', background: '#808080' });
+    }, [['favicon.svg', 16], ['favicon-32.png', 32], ['apple-touch-icon.png', 180], ['icon-512.png', 512]]);
+    await icons.screenshot({ path: path.join(OUTPUT, 'icons.png') });
+    console.log(path.join(OUTPUT, 'icons.png'));
   } finally {
     await browser?.close();
     server.close();
