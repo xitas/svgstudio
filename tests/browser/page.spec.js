@@ -65,12 +65,27 @@ async function checkPage(context, url, networkUrl) {
     await expect(body).toHaveCSS('background-color', DARK);
   });
 
+  await test.step('exports a picture and copies a public or own link', async () => {
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'Try an example' }).click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download .png' }).click()]);
+    expect(file.suggestedFilename()).toBe('Badge.png');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.copied = text) } }));
+    await page.keyboard.press('Alt+KeyL');
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    const start = url === networkUrl ? url : 'https://xitas.github.io/svgstudio/';
+    await expect.poll(() => page.evaluate(() => window.copied?.split('#')[0])).toBe(start);
+    await page.keyboard.press('Escape');
+  });
+
   await test.step('makes no outside request and has no errors', async () => {
     // From the page itself: browsers may change the case of a drive letter.
     const home = new URL('.', page.url()).href;
     // Firefox does not report file: loads, only network requests.
     if (url === networkUrl) expect(requests).toContain(`${home}assets/js/app.js`);
-    expect(requests.filter((request) => !request.startsWith(home))).toEqual([]);
+    expect(requests.filter((request) => !request.startsWith(home) && !request.startsWith('blob:'))).toEqual([]);
     expect(problems).toEqual([]);
   });
 
