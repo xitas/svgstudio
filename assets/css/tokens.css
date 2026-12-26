@@ -71,6 +71,13 @@
   --warn-button: #4d3e2b;
   --warn-primary-bg: #e9c88f;
   --warn-primary-text: #2a2118;
+
+  /* Added for SVGStudio. The outline of the selected shape is a dark line in a
+     light one, in both themes, to be seen on any color. */
+  --checker-1: #262626;
+  --checker-2: #1f1f1f;
+  --outline: #1c1c1c;
+  --outline-edge: #ffffff;
 }
 
 /* ===== Light ===== */
@@ -131,4 +138,11 @@
   --warn-button: #fffaf0;
   --warn-primary-bg: #6a4a12;
   --warn-primary-text: #fff6e6;
+
+  /* Added for SVGStudio. The outline of the selected shape is a dark line in a
+     light one, in both themes, to be seen on any color. */
+  --checker-1: #ffffff;
+  --checker-2: #e4e4e4;
+  --outline: #1c1c1c;
+  --outline-edge: #ffffff;
 }
