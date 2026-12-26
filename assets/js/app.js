@@ -164,8 +164,11 @@ const App = (() => {
 
   // The handles of a gradient are there while its fields are in use. The drawing
   // has them, and zooming helps to reach them, so those don't count as leaving.
-  // Clicks count as well, as some browsers give a clicked button no focus.
-  function leaveGradient({ target }) {
+  // Clicks count as well, as some browsers give a clicked button no focus. A press
+  // on a label or a gap gives it to the main part of the page, which says nothing:
+  // the click tells where it was.
+  function leaveGradient({ type, target }) {
+    if (type === 'focusin' && target === $('main')) return;
     if (preview.mode !== 'gradient' || panel.isInField(preview.paint, target)) return;
     if (target instanceof Element && target.closest('#stage, .zoom')) return;
     preview.setMode('select');
