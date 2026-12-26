@@ -15,6 +15,10 @@
 const Xml = (() => {
   class XmlError extends Error {}
 
+  const OWN_DECLARATIONS =
+    "This file has its own DOCTYPE declarations, which SVGStudio doesn't read yet. " +
+    "In Illustrator, save again with 'Preserve Illustrator Editing Capabilities' turned off.";
+
   // The prefixes these always get in the names of attributes.
   const PREFIXES = new Map([
     ['http://www.w3.org/1999/xlink', 'xlink'],
@@ -129,7 +133,7 @@ const Xml = (() => {
         if (!/^<!doctype/i.test(text.slice(at, at + 9))) fail('A declaration, which is not allowed');
         DOCTYPE.lastIndex = at;
         const end = DOCTYPE.exec(text)?.[1];
-        if (end === '[') fail('A DOCTYPE with its own declarations, which is not allowed');
+        if (end === '[') throw new XmlError(OWN_DECLARATIONS);
         if (!end || root || hasDoctype) fail('A bad DOCTYPE');
         hasDoctype = true;
         at = DOCTYPE.lastIndex;
