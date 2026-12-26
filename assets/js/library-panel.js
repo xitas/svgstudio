@@ -17,9 +17,10 @@ const LibraryPanel = (() => {
   //   beforeSave()        changes that wait are to be made now
   //   beforeOpen()        another drawing is to take the place of the open one
   //   onOpened(name)      it did
+  //   onSaved()           the open drawing was saved in the library
   //   onChange()          whether something is unsaved may be different now
   //   notify(text)        shows a message on the page
-  function create(editor, library, { beforeSave, beforeOpen, onOpened, onChange, notify }) {
+  function create(editor, library, { beforeSave, beforeOpen, onOpened, onSaved, onChange, notify }) {
     const dialog = $('drawings-dialog');
     const list = $('library-list');
     let shown = [];
@@ -86,6 +87,7 @@ const LibraryPanel = (() => {
       const { entry, error, conflict, isGone } = library.save(origin.id, origin.rev, name, doc);
       if (entry) {
         setOrigin(entry, doc);
+        onSaved();
         say(`Saved “${entry.name}”.`);
         draw();
         return true;
@@ -131,6 +133,7 @@ const LibraryPanel = (() => {
       openForm(false);
       $('library-search').value = '';
       setOrigin(entry, doc);
+      onSaved();
       say(entry.name === wanted ? `Saved “${entry.name}”.` : `Saved as “${entry.name}”, as there is a “${wanted}” already.`);
       draw();
       $('library-save-as').focus();

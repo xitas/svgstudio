@@ -20,6 +20,14 @@ const catchCopies = (context) =>
   });
 const copied = (page) => page.evaluate(() => window.copied);
 
+// The open drawing as a new tab would find it: its name, how many shapes it has,
+// and which saved version it comes from.
+const stored = (page) =>
+  page.evaluate(() => {
+    const work = JSON.parse(localStorage.getItem('svgstudio.drawing'));
+    return work && { name: work.name, shapes: work.project.document.children.length, rev: work.origin?.rev ?? null };
+  });
+
 // Saves the drawing under its name, with the keyboard.
 async function saveNew(page) {
   await page.keyboard.press(`${CONTROL}+s`);
@@ -245,6 +253,7 @@ test('two tabs with the same drawing do not overwrite each other', async ({ page
   await parts(page).example();
   await saveNew(page);
   await page.keyboard.press('Escape');
+  await expect.poll(() => stored(page)).toEqual({ name: 'Badge', shapes: 5, rev: 1 });
   const other = await context.newPage();
   await other.goto('');
   await expect(parts(other).chips).toHaveCount(5);
@@ -285,6 +294,44 @@ test('two tabs with the same drawing do not overwrite each other', async ({ page
   await expect(conflict(other)).toBeVisible();
   await parts(other).button('Load theirs').click();
   await expect(parts(other).chips).toHaveText(['Badge', 'Ribbon', 'Title']);
+});
+
+test('a new tab opens the last change, however the other tab is left', async ({ page, context }) => {
+  // The pause before saving never ends here, so only saving at once can pass.
+  await page.addInitScript(() => {
+    const { setTimeout } = window;
+    window.setTimeout = (run, ms, ...rest) => (ms === 300 ? 0 : setTimeout(run, ms, ...rest));
+  });
+  await page.goto('');
+  await parts(page).example();
+  expect(await stored(page)).toBeNull();
+  await saveNew(page);
+  expect(await stored(page)).toEqual({ name: 'Badge', shapes: 5, rev: 1 });
+  await page.keyboard.press('Escape');
+
+  await parts(page).chip('Star').press('Delete');
+  await expect(parts(page).chips).toHaveCount(4);
+  await page.keyboard.press(`${CONTROL}+s`);
+  await expect(page.locator('#unsaved')).toBeHidden();
+  expect(await stored(page)).toEqual({ name: 'Badge', shapes: 4, rev: 2 });
+
+  await parts(page).chip('Ring').press('Delete');
+  await expect(parts(page).chips).toHaveCount(3);
+  expect((await stored(page)).shapes).toBe(4);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+  });
+  expect((await stored(page)).shapes).toBe(3);
+
+  await parts(page).chip('Title').press('Delete');
+  await expect(parts(page).chips).toHaveCount(2);
+  await page.goto('about:blank'); // As closing the tab, this sends pagehide.
+  const other = await context.newPage();
+  await other.goto('');
+  await expect(parts(other).chips).toHaveText(['Badge', 'Ribbon']);
+  await expect(other.locator('#unsaved')).toBeVisible();
 });
 
 test('a share link opens in another browser and gives the previous work back', async ({ page, context, browser, baseURL, problems }) => {

@@ -50,8 +50,9 @@ const App = (() => {
 
   // ===== The drawing on this device =====
 
-  // Each tab also keeps its own copy, as two of them would else get the drawing
-  // of the other when they are loaded again.
+  // A new tab opens the drawing that was changed last in any tab, with its unsaved
+  // changes. Each tab also keeps its own copy, as two of them would else get the
+  // drawing of the other when they are loaded again.
   const TAB_KEY = 'svgstudio.drawing';
   const PREVIOUS_KEY = 'svgstudio.previous';
   const library = Library.create(() => window.localStorage);
@@ -133,6 +134,7 @@ const App = (() => {
     code.apply();
     save();
   };
+  // Leaving the tab in any way doesn't wait for the pause.
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 
@@ -211,6 +213,7 @@ const App = (() => {
     onOpened(name) {
       showOpened(`“${name}” opened.`);
     },
+    onSaved: save, // Without a pause, so that a new tab opens this version.
     onChange: showUnsaved,
     notify,
   });
