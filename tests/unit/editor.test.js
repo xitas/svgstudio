@@ -26,6 +26,27 @@ test('adding selects the new shape and names it', () => {
   assert.equal(editor.element, null);
 });
 
+test('another one is like the selected shape, 10 pixels further and on top', () => {
+  const editor = start('star', 'rect');
+  const [star] = editor.doc.children;
+  editor.select(star.id);
+  editor.change('rotate', 20);
+  editor.renameShape(star.id, 'Sun');
+  const before = ShapeForm.read(editor.element).values;
+  assert.equal(editor.addAnother(), '');
+  assert.deepEqual(labels(editor), ['Sun', 'Rectangle', 'Star']);
+  const { cx, cy, ...after } = ShapeForm.read(editor.element).values;
+  assert.deepEqual([cx - before.cx, cy - before.cy].map((by) => Math.round(by * 1e4) / 1e4), [10, 10]);
+  for (const key of ['points', 'r', 'inner', 'rotate']) assert.ok(Math.abs(after[key] - before[key]) < 1e-4, key);
+  editor.undo();
+  assert.equal(editor.doc.children.length, 2);
+  // 10 pixels of a page that shows its drawing twice as large are 5 of its units.
+  const large = Editor.create({ doc: SvgDoc.create({ width: 200, height: 200, viewBox: { x: 0, y: 0, width: 100, height: 100 } }) });
+  large.add('circle', ShapeForm.defaults('circle', large.doc));
+  large.addAnother();
+  assert.equal(large.element.cx, 55);
+});
+
 test('typing in a field is one undo step, and each field and visit its own', () => {
   const editor = start('rect');
   for (const width of [2, 20, 200]) editor.change('width', width);

@@ -246,7 +246,7 @@ const ShapePanel = (() => {
 
     // ===== Editing =====
 
-    function buildEdit(element, names) {
+    function buildEdit(element, names, kind) {
       const parts = build(names, (key) => ({
         onInput(value, opacity) {
           isTakingInput = true;
@@ -277,7 +277,18 @@ const ShapePanel = (() => {
         editor.select(null);
         panel.querySelector('#add-shape').focus();
       });
-      foot.replaceChildren(action('Duplicate', 'duplicate', {}), action('Delete', 'delete', { disabled: element.locked }), done);
+      // Paths and groups come from files, so there is nothing to add them with.
+      const another = ShapeForm.TYPES.includes(kind) ? [button('Add another', { class: 'button small', id: 'add-another' })] : [];
+      another[0]?.addEventListener('click', () => {
+        const problem = editor.addAnother();
+        if (problem) Dom.announce(problem);
+      });
+      foot.replaceChildren(
+        action('Duplicate', 'duplicate', { id: 'duplicate' }),
+        action('Delete', 'delete', { id: 'delete', disabled: element.locked }),
+        ...another,
+        done,
+      );
     }
 
     function render() {
@@ -287,13 +298,16 @@ const ShapePanel = (() => {
       if (next !== signature) {
         const hadFocus = body.contains(document.activeElement);
         const wasAt = hadFocus && document.activeElement.dataset.field;
+        const pressed = foot.contains(document.activeElement) && document.activeElement.id;
         signature = next;
         fields = new Map();
-        if (element) buildEdit(element, about);
+        if (element) buildEdit(element, about, about.kind);
         else buildAdd();
         isTakingInput = false;
         showValues(element ? about.values : valuesFor(type));
         if (hadFocus && fields.has(wasAt)) fields.get(wasAt).input.focus();
+        // The same button of the next shape, or the main one.
+        if (pressed) (foot.querySelector(`#${pressed}`) ?? foot.querySelector('.primary')).focus();
         isNew = true;
         startAtTop();
       } else if (!isTakingInput) showValues(element ? about.values : valuesFor(type));

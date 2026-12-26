@@ -9,6 +9,7 @@
 const Editor = (() => {
   const { DocError } = SvgDoc;
   const UNTITLED = 'Untitled';
+  const ANOTHER_BY = 10;
 
   const newPage = () => SvgDoc.create({ width: 480, height: 360 });
 
@@ -74,6 +75,18 @@ const Editor = (() => {
       return run((current) => {
         const made = ShapeForm.create(type, values, current);
         return SvgDoc.add(current, { ...made, name: ShapeForm.freeName(current.children, ShapeForm.LABELS[type]) });
+      });
+    }
+
+    // Adds a shape like the selected one, 10 pixels further and on top.
+    function addAnother() {
+      const like = element();
+      if (!like) return '';
+      endStep();
+      return run((current) => {
+        const by = ANOTHER_BY / Moves.viewMatrix(current, 1)[0];
+        const name = ShapeForm.freeName(current.children, ShapeForm.labelOf({ ...like, name: '' }));
+        return SvgDoc.add(current, { ...Moves.moved(like, by, by, current.gradients), name, locked: false, visible: true });
       });
     }
 
@@ -224,6 +237,7 @@ const Editor = (() => {
       endStep,
       select,
       add,
+      addAnother,
       change,
       nudge,
       drag,
