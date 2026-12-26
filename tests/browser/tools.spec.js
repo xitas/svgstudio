@@ -204,7 +204,7 @@ test('gradients are changed on the bar and on the shape', async ({ page }) => {
     await expect(drawing('linearGradient')).toHaveAttribute('y2', '1');
     await drag(await handle('end'), await at(320, 230));
     await expect(field('Angle °')).toHaveValue('63.435');
-    await fill.getByRole('radio', { name: 'Radial' }).check({ force: true });
+    await choose('Fill', 'Radial');
     await expect(code).toContainText('<radialGradient');
     await drag(await handle('center'), await at(200, 180));
     await expect(field('Center X %')).toHaveValue('25');

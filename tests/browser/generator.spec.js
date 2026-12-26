@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { test, expect, parts, CONTROL } = require('./parts.js');
+const { test, expect, parts, pick, CONTROL } = require('./parts.js');
 
 const SKIPPING = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><script>x</script>
   <rect x="10" y="10" width="50" height="40" fill="teal"/><image href="https://evil.example/a.png" width="9" height="9"/></svg>`;
@@ -15,7 +15,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
     ['Rectangle', 'rect'], ['Circle', 'circle'], ['Ellipse', 'ellipse'], ['Line', 'line'], ['Polygon', 'polygon'], ['Star', 'polygon'], ['Text', 'text'],
   ];
   for (const [index, [label, tag]] of types.entries()) {
-    await page.getByRole('radio', { name: label }).check({ force: true });
+    await pick(page.getByRole('radio', { name: label }));
     await button(`Add ${label.toLowerCase()}`).click();
     await expect(chips).toHaveCount(index + 1);
     await expect(chips.last()).toHaveText(label);
@@ -62,7 +62,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
   await test.step('a stroke shows its other fields', async () => {
     const stroke = page.getByRole('group', { name: 'Stroke' });
     await expect(field('Stroke width')).toBeHidden();
-    await stroke.getByRole('radio', { name: 'Color' }).check({ force: true });
+    await pick(stroke.getByRole('radio', { name: 'Color' }));
     await stroke.getByText('More').click();
     await field('Dashes').fill('6 4');
     await field('Line ends').selectOption('Round');
@@ -73,7 +73,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
   await test.step('the canvas line changes the page', async () => {
     await page.getByRole('button', { name: /^Canvas 480 × 360 · background transparent/ }).click();
     await page.getByLabel('Canvas width').fill('600');
-    await page.locator('#canvas-form').getByRole('radio', { name: 'Color' }).check({ force: true });
+    await pick(page.locator('#canvas-form').getByRole('radio', { name: 'Color' }));
     await page.getByLabel('Background', { exact: true }).fill('white');
     await expect(page.getByRole('button', { name: /^Canvas 600 × 360 · background #ffffff/ })).toBeVisible();
     await expect(page.locator('.drawing')).toHaveAttribute('viewBox', '0 0 600 360');
@@ -347,19 +347,28 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
-  test('has tabs, large targets and no sideways scrolling', async ({ page }) => {
+  for (const width of [360, 320]) test(`has tabs, large targets and no sideways scrolling at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
     await page.goto('');
-    const { chips, stage, outline, field, button, code, at, drawing, example } = parts(page);
+    const { chips, stage, outline, field, button, code, at, drawing, example, choose } = parts(page);
     const tab = (name) => page.getByRole('navigation', { name: 'Panels' }).getByRole('button', { name }).tap();
+    // Also with letters that take hardly any room, as a control must not owe its
+    // size to a wide font.
     const checkSizes = async () => {
       const found = await page.evaluate(() => {
         const small = [];
-        for (const node of document.querySelectorAll('button, select, summary, textarea, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
-          if (!node.checkVisibility()) continue;
-          const { width, height } = node.getBoundingClientRect();
-          const isField = node.matches('input, select, textarea');
-          if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+        const narrow = new CSSStyleSheet();
+        narrow.replaceSync('* { letter-spacing: -0.45em !important; }');
+        for (const sheets of [[], [narrow]]) {
+          document.adoptedStyleSheets = sheets;
+          for (const node of document.querySelectorAll('button, select, summary, textarea, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
+            if (!node.checkVisibility()) continue;
+            const { width, height } = node.getBoundingClientRect();
+            const isField = node.matches('input, select, textarea');
+            if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+          }
         }
+        document.adoptedStyleSheets = [];
         const { scrollWidth, clientWidth } = document.documentElement;
         return { small, sideways: scrollWidth > clientWidth };
       });
@@ -375,7 +384,12 @@ test.describe('on a phone', () => {
     await expect(outline).toHaveCount(9);
     await field('Points').fill('6');
     await expect(drawing('polygon')).toHaveAttribute('points', /^(\S+ ){11}\S+$/);
+    await choose('Fill', 'Gradient');
+    await choose('Stroke', 'Gradient');
+    for (const name of ['More', 'Arrange']) await page.locator('#shape-panel summary', { hasText: name }).tap();
+    await page.getByRole('button', { name: /^Canvas 480/ }).tap();
     await checkSizes();
+    await page.getByRole('button', { name: /^Canvas 480/ }).tap();
     await button('Done').tap();
     await expect(button('Add rectangle')).toBeInViewport();
 
@@ -397,8 +411,6 @@ test.describe('on a phone', () => {
     await expect(page.getByText('Your drawings stay on this device.')).toBeVisible();
     await expect(page.getByText('Stays on this device', { exact: true })).toBeHidden();
     await expect(button('Redo')).toBeDisabled();
-    await page.setViewportSize({ width: 320, height: 640 });
-    await checkSizes();
   });
 
   test('fingers select, drag, open menus and zoom', async ({ page, context, browserName }) => {
