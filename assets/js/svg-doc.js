@@ -514,6 +514,17 @@ const SvgDoc = (() => {
     return { doc: next, ids: [...ids] };
   }
 
+  // Moves one element to an index among its siblings, counted without it.
+  function moveTo(doc, id, index) {
+    known(doc, [id]);
+    const next = withTree(doc, (siblings) => {
+      const from = siblings.findIndex((element) => element.id === id);
+      if (from < 0 || from === index) return siblings;
+      return siblings.toSpliced(from, 1).toSpliced(index, 0, siblings[from]);
+    });
+    return { doc: next, ids: [id] };
+  }
+
   // Puts siblings into a new group, in the place of the topmost.
   function group(doc, ids) {
     const wanted = known(doc, ids);
@@ -696,6 +707,7 @@ const SvgDoc = (() => {
     remove,
     update,
     reorder,
+    moveTo,
     group,
     ungroup,
     duplicate,
