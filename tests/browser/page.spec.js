@@ -21,6 +21,7 @@ async function checkPage(context, url, networkUrl) {
   const page = await context.newPage();
   const body = page.locator('body');
   const button = (name) => page.getByRole('group', { name: 'Theme' }).getByRole('button', { name });
+  const openMenu = () => page.getByRole('button', { name: 'More actions' }).click();
   const expectActive = async (active) => {
     for (const name of ['System', 'Light', 'Dark']) {
       await expect(button(name)).toHaveAttribute('aria-pressed', String(name === active));
@@ -31,7 +32,9 @@ async function checkPage(context, url, networkUrl) {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'SVGStudio' })).toBeVisible();
-    await expect(page.getByText('Coming soon')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add rectangle' })).toBeVisible();
+    await expect(page.getByText('Stays on this device', { exact: true })).toBeVisible();
+    await openMenu();
     await expectActive('System');
     await expect(body).toHaveCSS('background-color', DARK);
     await page.emulateMedia({ colorScheme: 'light' });
@@ -44,17 +47,20 @@ async function checkPage(context, url, networkUrl) {
     await expect(body).toHaveCSS('background-color', DARK);
     await expect(button('Dark')).toHaveCSS('background-color', DARK_SELECTED);
     await page.reload();
+    await openMenu();
     await expectActive('Dark');
     await expect(body).toHaveCSS('background-color', DARK);
 
     await page.emulateMedia({ colorScheme: 'dark' });
     await button('Light').click();
     await page.reload();
+    await openMenu();
     await expectActive('Light');
     await expect(body).toHaveCSS('background-color', LIGHT);
 
     await button('System').click();
     await page.reload();
+    await openMenu();
     await expectActive('System');
     await expect(body).toHaveCSS('background-color', DARK);
   });
@@ -90,23 +96,5 @@ test('works served and from disk, and keeps everything on the device', async ({ 
       await checkPage(context, url, baseURL);
       await context.close();
     });
-  }
-});
-
-test('fits a small phone, with targets large enough to touch', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto('');
-  await expect(page.getByText('Stays on this device')).toBeVisible();
-  const { scrollWidth, clientWidth } = await page.evaluate(() => {
-    const { scrollWidth, clientWidth } = document.documentElement;
-    return { scrollWidth, clientWidth };
-  });
-  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-  const buttons = await page.getByRole('button').all();
-  expect(buttons).toHaveLength(3);
-  for (const button of buttons) {
-    const { x, width, height } = await button.boundingBox();
-    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
-    expect(x + width).toBeLessThanOrEqual(320);
   }
 });

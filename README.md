@@ -1,13 +1,21 @@
 # SVGStudio
 
 A browser-based SVG editor and generator built with HTML, CSS, and JavaScript.
-It is at an early stage: the page is set up, and the features below are planned.
+It is at an early stage: shapes can be put together from their settings, and the
+rest is planned.
+
+### Features
+- Add rectangles, circles, ellipses, lines, polygons, stars and text, and change
+  them by their fields, by dragging or with the arrow keys.
+- Reorder, hide, lock, rename and duplicate shapes, with undo and redo.
+- See the SVG code of the drawing while it changes, copy it or download it.
+- Import SVG files. Scripts and links to other sites are left out.
+- The drawing is saved in the browser and is there again the next time.
 
 ### Planned features
-- Draw and edit shapes, paths and text.
-- Generate SVG graphics from settings.
-- Import SVG files and pasted SVG code.
-- Export drawings as SVG or PNG.
+- Draw paths, and resize and turn shapes in the preview.
+- Paste and edit SVG code.
+- Export as PNG.
 - Share a drawing in a link that holds everything itself.
 
 ### Privacy

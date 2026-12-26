@@ -10,6 +10,21 @@ const modules = loadDrawing();
 const { SvgDoc, SvgGeom } = modules;
 const HOSTILE = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'hostile.svg'), 'utf8');
 
+// How far a box may be from the browser's. Browsers draw arcs as curves that are
+// a little beside them, by up to 0.05% of the radius, and measure paths in
+// 32-bit numbers. The radii are as written, since getBBox() comes before the
+// transform of the element.
+const LIMIT = 0.01;
+const ARC_ERROR = 0.0005;
+const FLOAT_ERROR = 4 * 2 ** -23; // A few roundings, as a share of the coordinate.
+function limitFor({ type, d }, box) {
+  const arcs = type === 'path' ? d.filter(([letter]) => letter === 'A') : [];
+  if (!arcs.length) return LIMIT;
+  const radius = Math.max(...arcs.flatMap(([, rx, ry]) => [rx, ry]));
+  const coordinate = Math.max(...[box.x, box.y, box.x + box.width, box.y + box.height].map(Math.abs));
+  return LIMIT + ARC_ERROR * radius + FLOAT_ERROR * coordinate;
+}
+
 const farthest = (a, b) => Math.max(...['x', 'y', 'width', 'height'].map((key) => Math.abs(a[key] - b[key])));
 
 test('bounding boxes are those of the browser', async ({ page }) => {
@@ -18,9 +33,8 @@ test('bounding boxes are those of the browser', async ({ page }) => {
   for (const type of ['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path']) {
     for (let i = 0; i < 150; i++) {
       const element = { ...make.shape([], type), visible: true };
-      // Browsers draw arcs a little beside the exact ones: Firefox by up to 0.03%
-      // of the radius, and Chromium by 0.07% when it has to enlarge the radius.
-      // The unit tests check large arcs.
+      // Chromium is less exact when it has to enlarge the radius of an arc. The
+      // unit tests check that, and large arcs.
       if (type === 'path') element.d = make.pathData({ smallArcs: true });
       cases.push({ element });
     }
@@ -60,7 +74,7 @@ test('bounding boxes are those of the browser', async ({ page }) => {
   }, cases);
   cases.forEach(({ element, matrix }, index) => {
     const own = matrix ? SvgGeom.bounds(element) : SvgGeom.localBounds(element);
-    expect(farthest(own, boxes[index]), `seed ${SEED}\n${JSON.stringify(element)}\n${JSON.stringify([own, boxes[index]])}`).toBeLessThan(0.01);
+    expect(farthest(own, boxes[index]), `seed ${SEED}\n${JSON.stringify(element)}\n${JSON.stringify([own, boxes[index]])}`).toBeLessThan(limitFor(element, own));
   });
 });
 

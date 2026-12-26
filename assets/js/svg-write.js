@@ -87,17 +87,29 @@ const SvgWrite = (() => {
   };
   const FILLS_ONLY = new Set(['rect', 'circle', 'ellipse', 'text']); // Without a choice of fill rule.
 
-  // Options: `decimals` from 0 to 3, `pretty` for indented lines. Hidden
-  // elements, and groups with nothing to see, are left out.
-  function toSvg(doc, { decimals = 2, pretty = true } = {}) {
+  // Tags by the element or gradient they were made from, which never change. They
+  // are good for as long as `key` stays the same.
+  let cache = { key: null, tags: new WeakMap() };
+
+  // The file as a tree of tags: { id, name, pairs, inner }, with the id of the
+  // element in the document, the attributes as [name, value], and either text or
+  // more tags inside. Asking again after a change gives the same objects for
+  // what stayed the same. Options: `decimals` from 0 to 3, `pretty` for path
+  // data with spaces. Hidden elements, and groups with nothing to see, are left
+  // out.
+  function toTree(doc, { decimals = 2, pretty = true } = {}) {
     if (!Number.isInteger(decimals) || decimals < 0 || decimals > 3) throw new RangeError('decimals must be 0, 1, 2 or 3');
     const fine = decimals + EXTRA_DECIMALS;
     const number = (value) => round(value, decimals);
     const gradientIds = new Map(); // From the document's to those in the file.
 
     // Attributes that have the value SVG assumes anyway are left out.
-    const attributes = (pairs) => pairs.filter(([, value, usual]) => value !== usual).map(([name, value]) => ` ${name}="${escape(String(value))}"`).join('');
-    const tag = (name, pairs, inner = []) => ({ name, attributes: attributes(pairs), inner });
+    const tag = (name, pairs, inner = [], id = null) => ({
+      id,
+      name,
+      pairs: pairs.filter(([, value, usual]) => value !== usual).map(([key, value]) => [key, String(value)]),
+      inner,
+    });
     const paint = (value) => (value.gradient ? `url(#${gradientIds.get(value.gradient)})` : shortColor(value));
 
     function pathData(commands) {
@@ -167,13 +179,20 @@ const SvgWrite = (() => {
       ['transform', transformOf(element), ''],
     ];
 
-    function writeElement(element) {
+    function remember(source, make) {
+      if (!cache.tags.has(source)) cache.tags.set(source, make(source));
+      return cache.tags.get(source);
+    }
+
+    const writeElement = (element) => remember(element, makeElement);
+
+    function makeElement(element) {
       if (!element.visible || isEmpty(element)) return [];
       if (element.type === 'group') {
         const inner = element.children.flatMap(writeElement);
-        return inner.length ? [tag('g', common(element), inner)] : [];
+        return inner.length ? [tag('g', common(element), inner, element.id)] : [];
       }
-      if (element.type !== 'text') return [tag(element.type, [...geometry(element), ...look(element), ...common(element)])];
+      if (element.type !== 'text') return [tag(element.type, [...geometry(element), ...look(element), ...common(element)], [], element.id)];
       const content = cleanText(element.content);
       return [
         tag(
@@ -189,7 +208,8 @@ const SvgWrite = (() => {
             ...look(element),
             ...common(element),
           ],
-          escape(content),
+          content,
+          element.id,
         ),
       ];
     }
@@ -234,16 +254,18 @@ const SvgWrite = (() => {
     doc.children.forEach(collect);
     const gradients = doc.gradients.filter(({ id }) => used.has(id));
     gradients.forEach(({ id }, index) => gradientIds.set(id, `g${index + 1}`));
+    const key = JSON.stringify([decimals, pretty, [...gradientIds]]);
+    if (cache.key !== key) cache = { key, tags: new WeakMap() };
 
     const { x, y } = doc.viewBox;
     const [width, height] = [roundSize(doc.viewBox.width, decimals), roundSize(doc.viewBox.height, decimals)];
     const inner = [];
-    if (gradients.length) inner.push(tag('defs', [], gradients.map(writeGradient)));
+    if (gradients.length) inner.push(tag('defs', [], gradients.map((gradient) => remember(gradient, writeGradient))));
     if (doc.background !== 'none') {
       inner.push(tag('rect', [['x', number(x), 0], ['y', number(y), 0], ['width', number(width), 0], ['height', number(height), 0], ['fill', shortColor(doc.background), '#000']]));
     }
     inner.push(...doc.children.flatMap(writeElement));
-    const root = tag(
+    return tag(
       'svg',
       [
         ['xmlns', 'http://www.w3.org/2000/svg'],
@@ -253,30 +275,43 @@ const SvgWrite = (() => {
       ],
       inner,
     );
+  }
 
-    const lines = [];
-    const print = ({ name, attributes: text, inner: content }, indent) => {
-      if (typeof content === 'string') lines.push(`${indent}<${name}${text}>${content}</${name}>`);
-      else if (!content.length) lines.push(`${indent}<${name}${text}/>`);
+  // The file in parts: { text, id }, a line each when pretty. The id is that of
+  // the outermost element the part belongs to, or null.
+  function toParts(doc, { decimals = 2, pretty = true } = {}) {
+    const parts = [];
+    const print = ({ id, name, pairs, inner }, indent, owner) => {
+      const own = owner ?? id;
+      const add = (text) => parts.push({ text: indent + text, id: own });
+      const start = `<${name}${pairs.map(([key, value]) => ` ${key}="${escape(value)}"`).join('')}`;
+      if (typeof inner === 'string') add(`${start}>${escape(inner)}</${name}>`);
+      else if (!inner.length) add(`${start}/>`);
       else {
-        lines.push(`${indent}<${name}${text}>`);
-        for (const child of content) print(child, pretty ? `${indent}  ` : '');
-        lines.push(`${indent}</${name}>`);
+        add(`${start}>`);
+        for (const child of inner) print(child, pretty ? `${indent}  ` : '', own);
+        add(`</${name}>`);
       }
     };
-    print(root, '');
-    return pretty ? `${lines.join('\n')}\n` : lines.join('');
+    print(toTree(doc, { decimals, pretty }), '', null);
+    return parts;
   }
+
+  const joinParts = (parts, { pretty = true } = {}) => parts.map(({ text }) => (pretty ? `${text}\n` : text)).join('');
+
+  const toSvg = (doc, options) => joinParts(toParts(doc, options), options);
 
   // ===== Project files =====
 
-  const toProject = (doc) => `${JSON.stringify({ app: 'SVGStudio', version: PROJECT_VERSION, document: doc })}\n`;
+  const projectOf = (doc) => ({ app: 'SVGStudio', version: PROJECT_VERSION, document: doc });
+  const toProject = (doc) => `${JSON.stringify(projectOf(doc))}\n`;
 
-  // Returns the document, or throws a DocError that says what is wrong.
+  const fail = (message) => {
+    throw new SvgDoc.DocError(message);
+  };
+
+  // Both return the document, or throw a DocError that says what is wrong.
   function fromProject(text) {
-    const fail = (message) => {
-      throw new SvgDoc.DocError(message);
-    };
     if (typeof text !== 'string' || text.length > MAX_PROJECT_LENGTH) fail('The project file is too large');
     let project;
     try {
@@ -284,11 +319,15 @@ const SvgWrite = (() => {
     } catch {
       fail('This is not a project file');
     }
+    return readProject(project);
+  }
+
+  function readProject(project) {
     if (project?.app !== 'SVGStudio' || !Number.isInteger(project.version)) fail('This is not a project file');
     if (project.version > PROJECT_VERSION) fail('This project was made with a newer version of SVGStudio');
     if (project.version < 1 || Object.keys(project).length !== 3) fail('The project file is damaged');
     return SvgDoc.validate(project.document);
   }
 
-  return { toSvg, toProject, fromProject };
+  return { toTree, toParts, joinParts, toSvg, projectOf, toProject, readProject, fromProject };
 })();

@@ -1,0 +1,98 @@
+'use strict';
+
+// Small helpers for the page.
+const Dom = (() => {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const XML = 'http://www.w3.org/XML/1998/namespace';
+  const FLASH_MS = 1500;
+
+  const $ = (id) => document.getElementById(id);
+
+  function setAll(node, attributes) {
+    for (const [name, value] of Object.entries(attributes)) {
+      if (value === true) node.setAttribute(name, '');
+      else if (value !== false && value !== null) node.setAttribute(name, value);
+    }
+    return node;
+  }
+
+  // An HTML element. Children are elements or texts, never markup.
+  function make(name, attributes = {}, ...children) {
+    const node = setAll(document.createElement(name), attributes);
+    node.append(...children);
+    return node;
+  }
+
+  const button = (text, attributes = {}) => make('button', { type: 'button', class: 'button', ...attributes }, text);
+
+  // An SVG element.
+  function svg(name, attributes = {}, ...children) {
+    const node = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attributes)) {
+      if (key === 'xml:space') node.setAttributeNS(XML, key, value);
+      else if (key !== 'xmlns') node.setAttribute(key, value);
+    }
+    node.append(...children);
+    return node;
+  }
+
+  // Makes `nodes` the children of a parent, touching only what differs, so that
+  // the others keep their focus and scroll position.
+  function sync(parent, nodes) {
+    let at = parent.firstChild;
+    for (const node of nodes) {
+      if (node === at) at = at.nextSibling;
+      else parent.insertBefore(node, at);
+    }
+    while (at) {
+      const next = at.nextSibling;
+      at.remove();
+      at = next;
+    }
+  }
+
+  // Read out by screen readers. The same text twice needs a change between.
+  function announce(text) {
+    const region = $('announce');
+    region.textContent = region.textContent === text ? `${text}\u00a0` : text;
+  }
+
+  // Shows on a button what it did, for a moment.
+  function flash(node, said) {
+    announce(said);
+    node.dataset.label ??= node.textContent;
+    node.textContent = said;
+    clearTimeout(Number(node.dataset.timer));
+    node.dataset.timer = setTimeout(() => {
+      node.textContent = node.dataset.label;
+    }, FLASH_MS);
+  }
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Not available on this page or in this browser; the old way may work.
+    }
+    const focused = document.activeElement;
+    const box = make('textarea', { class: 'sr-only' });
+    box.value = text;
+    document.body.append(box);
+    box.select();
+    const copied = document.execCommand('copy');
+    box.remove();
+    focused?.focus();
+    return copied;
+  }
+
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    make('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // Some browsers read it late.
+  }
+
+  const isTyping = (node) => node instanceof HTMLElement && node.matches('input:not([type="color"], [type="checkbox"], [type="radio"]), textarea');
+
+  return { $, make, button, svg, sync, announce, flash, copy, download, isTyping };
+})();
