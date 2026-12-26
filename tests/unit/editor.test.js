@@ -141,6 +141,23 @@ test('a new page size keeps the scale of the drawing', () => {
   assert.equal(undoAll(editor), 2);
 });
 
+test('each drawing keeps its own name and origin when undo goes from one to the other', () => {
+  const editor = Editor.create({ name: 'A', origin: 'a' });
+  editor.add('rect', ShapeForm.defaults('rect', editor.doc));
+  editor.replace(Example.create(), 'B', 'b');
+  editor.act('delete', editor.doc.children[0].id);
+  editor.origin = 'b2';
+  editor.rename('B2');
+  editor.undo();
+  assert.deepEqual([editor.name, editor.origin, editor.doc.children.length], ['B2', 'b2', 5]);
+  editor.undo();
+  assert.deepEqual([editor.name, editor.origin, editor.doc.children.length], ['A', 'a', 1]);
+  editor.redo();
+  assert.deepEqual([editor.name, editor.origin], ['B2', 'b2']);
+  editor.update(Editor.newPage());
+  assert.deepEqual([editor.name, editor.origin, editor.doc.children.length], ['B2', 'b2', 0]);
+});
+
 test('another drawing can be undone, with its name', () => {
   const editor = start('rect');
   editor.rename(' Mine ');

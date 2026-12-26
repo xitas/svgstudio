@@ -96,9 +96,9 @@ const SvgWrite = (() => {
   // element in the document, the attributes as [name, value], and either text or
   // more tags inside. Asking again after a change gives the same objects for
   // what stayed the same. Options: `decimals` from 0 to 3, `pretty` for path
-  // data with spaces. Hidden elements, and groups with nothing to see, are left
-  // out.
-  function toTree(doc, { decimals = 2, pretty = true } = {}) {
+  // data with spaces, and `hidden` for hidden elements as well, which are left out
+  // otherwise, as are groups with nothing in them.
+  function toTree(doc, { decimals = 2, pretty = true, hidden = false } = {}) {
     if (!Number.isInteger(decimals) || decimals < 0 || decimals > 3) throw new RangeError('decimals must be 0, 1, 2 or 3');
     const fine = decimals + EXTRA_DECIMALS;
     const number = (value) => round(value, decimals);
@@ -175,7 +175,9 @@ const SvgWrite = (() => {
       return pairs;
     }
 
+    const isLeftOut = (element) => (!element.visible && !hidden) || isEmpty(element);
     const common = (element) => [
+      ['display', element.visible ? '' : 'none', ''],
       ['opacity', round(element.opacity, SHARE_DECIMALS), 1],
       ['transform', transformOf(element), ''],
     ];
@@ -188,7 +190,7 @@ const SvgWrite = (() => {
     const writeElement = (element) => remember(element, makeElement);
 
     function makeElement(element) {
-      if (!element.visible || isEmpty(element)) return [];
+      if (isLeftOut(element)) return [];
       if (element.type === 'group') {
         const inner = element.children.flatMap(writeElement);
         return inner.length ? [tag('g', common(element), inner, element.id)] : [];
@@ -262,10 +264,10 @@ const SvgWrite = (() => {
       );
     }
 
-    // Finds the gradients that can be seen.
+    // Finds the gradients that are needed.
     const used = new Set();
     const collect = (element) => {
-      if (!element.visible || isEmpty(element)) return;
+      if (isLeftOut(element)) return;
       if (element.type === 'group') element.children.forEach(collect);
       else {
         if (element.type !== 'line') used.add(element.fill.gradient);
@@ -275,7 +277,7 @@ const SvgWrite = (() => {
     doc.children.forEach(collect);
     const gradients = doc.gradients.filter(({ id }) => used.has(id));
     gradients.forEach(({ id }, index) => gradientIds.set(id, `g${index + 1}`));
-    const key = JSON.stringify([decimals, pretty, [...gradientIds]]);
+    const key = JSON.stringify([decimals, pretty, hidden, [...gradientIds]]);
     if (cache.key !== key) cache = { key, tags: new WeakMap() };
 
     const { x, y } = doc.viewBox;
@@ -300,7 +302,7 @@ const SvgWrite = (() => {
 
   // The file in parts: { text, ids }, a line each when pretty. The ids are those
   // of the elements the part belongs to, the outermost first.
-  function toParts(doc, { decimals = 2, pretty = true } = {}) {
+  function toParts(doc, { decimals = 2, pretty = true, hidden = false } = {}) {
     const parts = [];
     const startOf = ({ name, pairs }) => `<${name}${pairs.map(([key, value]) => ` ${key}="${escape(value)}"`).join('')}`;
     // On one line, as space between the lines of a text would be shown.
@@ -318,7 +320,7 @@ const SvgWrite = (() => {
         add(`</${name}>`);
       }
     };
-    print(toTree(doc, { decimals, pretty }), '', []);
+    print(toTree(doc, { decimals, pretty, hidden }), '', []);
     return parts;
   }
 
@@ -371,5 +373,5 @@ const SvgWrite = (() => {
     return SvgDoc.validate({ ...document, children: upgradeTexts(document?.children) });
   }
 
-  return { toTree, toParts, joinParts, toSvg, projectOf, toProject, readProject, fromProject };
+  return { PROJECT_VERSION, toTree, toParts, joinParts, toSvg, projectOf, toProject, readProject, fromProject };
 })();
