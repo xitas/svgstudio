@@ -33,6 +33,7 @@ async function checkPage(context, url, networkUrl) {
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'SVGStudio' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add rectangle' })).toBeVisible();
+    await expect(page.getByText('Stays on this device', { exact: true })).toBeVisible();
     await openMenu();
     await expectActive('System');
     await expect(body).toHaveCSS('background-color', DARK);
