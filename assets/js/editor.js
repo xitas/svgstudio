@@ -16,13 +16,15 @@ const Editor = (() => {
   const newPage = () => SvgDoc.create({ width: 480, height: 360 });
 
   // onChange(what) gets { doc, selection, name }, each true when it changed.
-  function create({ doc = newPage(), name = UNTITLED, onChange = () => {} } = {}) {
+  function create({ doc = newPage(), name = UNTITLED, origin = null, onChange = () => {} } = {}) {
     let history = SvgDoc.startHistory(doc);
     let ids = [];
     let context = null; // The id of a group.
     let steps = 0;
+    // The name, and where the drawing was opened from, which only the page needs.
+    let work = { name, origin };
     let measureText = null;
-    const names = new WeakMap(); // Of drawings that took each other's place.
+    const works = new WeakMap(); // Of drawings that took each other's place.
 
     // ===== The selection =====
 
@@ -53,17 +55,17 @@ const Editor = (() => {
       return Arrange.union(list.map((one) => boundsOf(one, matrix)));
     }
 
-    function show(next, chosen, { inside = context, given = name } = {}) {
-      const before = { doc: history.doc, ids, context, name };
+    function show(next, chosen, { inside = context, of = work } = {}) {
+      const before = { doc: history.doc, ids, context, work };
       history = next;
       context = inside !== null && SvgDoc.find(history.doc, inside)?.type === 'group' ? inside : null;
       const there = new Set(siblings().map(({ id }) => id));
       ids = chosen.filter((id) => there.has(id));
-      name = given;
+      work = of;
       const what = {
         doc: before.doc !== history.doc,
         selection: before.context !== context || before.ids.length !== ids.length || before.ids.some((id, i) => id !== ids[i]),
-        name: before.name !== name,
+        name: before.work.name !== work.name,
       };
       if (what.doc || what.selection || what.name) onChange(what);
     }
@@ -126,7 +128,7 @@ const Editor = (() => {
     function travel(direction) {
       endStep();
       const next = direction(history);
-      show(next, ids, { given: names.get(next.doc) ?? name });
+      show(next, ids, { of: works.get(next.doc) ?? work });
     }
 
     // A matrix of the drawing as one inside the group.
@@ -402,12 +404,19 @@ const Editor = (() => {
       );
     }
 
-    // Undo brings the old drawing back, with its name.
-    function replace(next, given = UNTITLED) {
+    // Undo brings the old drawing back, with its name and origin.
+    function replace(next, given = UNTITLED, from = null) {
       endStep();
-      names.set(history.doc, name);
-      names.set(next, given);
-      show(SvgDoc.commit(history, next), [], { inside: null, given });
+      const of = { name: given, origin: from };
+      works.set(history.doc, work);
+      works.set(next, of);
+      show(SvgDoc.commit(history, next), [], { inside: null, of });
+    }
+
+    // Puts another version of the same drawing, such as one from its code.
+    function update(next) {
+      endStep();
+      show(SvgDoc.commit(history, next), [], { inside: null });
     }
 
     return {
@@ -415,7 +424,13 @@ const Editor = (() => {
         return history.doc;
       },
       get name() {
-        return name;
+        return work.name;
+      },
+      get origin() {
+        return work.origin;
+      },
+      set origin(from) {
+        work.origin = from;
       },
       get ids() {
         return ids;
@@ -444,8 +459,9 @@ const Editor = (() => {
       },
       rename(text) {
         const given = text.trim().slice(0, 100) || UNTITLED;
-        if (names.has(history.doc)) names.set(history.doc, given);
-        show(history, ids, { given });
+        if (given === work.name) return;
+        work.name = given;
+        onChange({ doc: false, selection: false, name: true });
       },
       undo: () => travel(SvgDoc.undo),
       redo: () => travel(SvgDoc.redo),
@@ -470,6 +486,7 @@ const Editor = (() => {
       moveTo,
       setPage,
       replace,
+      update,
     };
   }
 

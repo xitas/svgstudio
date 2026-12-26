@@ -2,7 +2,6 @@
 
 // Connects the page's controls to the modules behind them.
 const App = (() => {
-  const PUBLIC_URL = 'https://xitas.github.io/svgstudio/';
   const SAVE_MS = 300;
   const WIDE = '(min-width: 75rem)'; // Room for the code beside the rest.
   const PHONE = '(max-width: 40rem)';
@@ -27,7 +26,7 @@ const App = (() => {
     const link = document.createElement('a');
     link.textContent = 'Open SVGStudio in its own tab';
     const { protocol, href } = window.location;
-    link.href = protocol === 'file:' ? PUBLIC_URL : href.replace(/#[^]*$/, '');
+    link.href = protocol === 'file:' ? Share.PUBLIC_URL : href.replace(/#[^]*$/, '');
     link.target = '_blank';
     link.rel = 'noopener';
     const box = document.createElement('main');
@@ -38,9 +37,11 @@ const App = (() => {
 
   // ===== Messages above the columns =====
 
-  function notify(text) {
+  // With `isOpening`, about a drawing that took the place of another.
+  function notify(text, isOpening = false) {
     $('notice-text').textContent = text;
     $('notice').hidden = !text;
+    $('notice-restore').hidden = !isOpening || !previous;
   }
   $('notice-close').addEventListener('click', () => {
     notify('');
@@ -49,26 +50,75 @@ const App = (() => {
 
   // ===== The drawing on this device =====
 
+  // A new tab opens the drawing that was changed last in any tab, with its unsaved
+  // changes. Each tab also keeps its own copy, as two of them would else get the
+  // drawing of the other when they are loaded again.
+  const TAB_KEY = 'svgstudio.drawing';
+  const PREVIOUS_KEY = 'svgstudio.previous';
+  const library = Library.create(() => window.localStorage);
   let hasSaveProblem = false;
   let saveTimer = null;
+  let previous = null; // What was open before a shared link or a saved drawing.
+  let opened = null; // The document that took its place.
+  let isStarted = false; // Until then, what is stored stays as it is.
+
+  function readTab(key) {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(key));
+    } catch {
+      return null;
+    }
+  }
+
+  function writeTab(key, value) {
+    try {
+      window.sessionStorage.removeItem(key); // An old one would be worse than none.
+      if (value) window.sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // It is kept until the page is left.
+    }
+  }
+
+  // The open drawing as it is stored, and back.
+  function pack() {
+    const { name, doc, origin } = editor;
+    return { name, project: SvgWrite.projectOf(doc), origin: origin && { id: origin.id, rev: origin.rev, name: origin.name } };
+  }
+
+  function unpack({ name, project, origin: from }) {
+    const doc = SvgWrite.readProject(project);
+    const entry = typeof from?.id === 'string' ? library.get(from.id) : null;
+    let origin = null;
+    if (entry && Number.isSafeInteger(from.rev)) {
+      const isSame = entry.rev === from.rev && JSON.stringify(Library.docOf(entry)) === JSON.stringify(doc);
+      origin = { id: entry.id, rev: from.rev, name: isSame ? entry.name : String(from.name), doc: isSame ? doc : null };
+    }
+    return { doc, origin, name: String(name).slice(0, 100) };
+  }
 
   function restore() {
-    const saved = Settings.get('drawing');
-    if (saved === null) return {};
-    try {
-      return { doc: SvgWrite.readProject(saved.project), name: String(saved.name).slice(0, 100) };
-    } catch (error) {
-      if (!(error instanceof SvgDoc.DocError)) throw error;
-      notify('The drawing saved on this device can’t be read, so this is a new one.');
-      return {};
+    const mine = readTab(TAB_KEY);
+    for (const saved of [mine, Settings.get('drawing')]) {
+      if (!saved) continue;
+      try {
+        const work = unpack(saved);
+        if (saved.isOpened) opened = work.doc;
+        return work;
+      } catch (error) {
+        if (!(error instanceof SvgDoc.DocError)) throw error;
+        notify('The drawing saved on this device can’t be read, so this is a new one.');
+      }
     }
+    return {};
   }
 
   function save() {
     if (saveTimer === null) return;
     clearTimeout(saveTimer);
     saveTimer = null;
-    const isSaved = Settings.set('drawing', { name: editor.name, project: SvgWrite.projectOf(editor.doc) });
+    const work = pack();
+    writeTab(TAB_KEY, { ...work, isOpened: editor.doc === opened });
+    const isSaved = Settings.set('drawing', work);
     if (!isSaved && !hasSaveProblem) {
       notify('This drawing can’t be saved on this device: it is too big, or the browser blocks saving. Export it to keep it.');
     }
@@ -80,8 +130,13 @@ const App = (() => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, SAVE_MS);
   }
-  window.addEventListener('pagehide', save);
-  document.addEventListener('visibilitychange', () => document.hidden && save());
+  const saveNow = () => {
+    code.apply();
+    save();
+  };
+  // Leaving the tab in any way doesn't wait for the pause.
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 
   // ===== Settings =====
 
@@ -107,6 +162,7 @@ const App = (() => {
       showSettings();
       preview.render();
       code.render();
+      exporting.render();
     });
   }
 
@@ -150,6 +206,23 @@ const App = (() => {
   $('menu-arrange').append(arrange.node);
   const shapes = ShapesRow.create($('chips'), $('chip-menu'), editor, { onAct: act });
   const code = CodePanel.create(editor, { options: codeOptions });
+  const exporting = ExportDialog.create(editor, { codeOptions, beforeOpen: () => code.apply() });
+  const drawings = LibraryPanel.create(editor, library, {
+    beforeSave: () => code.apply(),
+    beforeOpen: keepPrevious,
+    onOpened(name) {
+      showOpened(`“${name}” opened.`);
+    },
+    onSaved: save, // Without a pause, so that a new tab opens this version.
+    onChange: showUnsaved,
+    notify,
+  });
+
+  function showUnsaved() {
+    const isUnsaved = drawings.isChanged();
+    for (const id of ['unsaved', 'unsaved-phone', 'menu-unsaved']) $(id).hidden = !isUnsaved;
+    if (isStarted) saveSoon();
+  }
 
   // The pen is in use while a new path is chosen in the panel.
   function chooseTool() {
@@ -198,7 +271,7 @@ const App = (() => {
     }
     if (what.name) showName();
     showHistory();
-    if (what.doc || what.name) saveSoon();
+    if (what.doc || what.name) drawings.changed();
   }
 
   function announceSelection() {
@@ -389,6 +462,7 @@ const App = (() => {
   // ===== The ⋯ menu =====
 
   function openMenu(isOpen) {
+    if (isOpen) showShareNote();
     $('more-menu').hidden = !isOpen;
     $('more').setAttribute('aria-expanded', String(isOpen));
     $('new-confirm').hidden = true;
@@ -425,16 +499,136 @@ const App = (() => {
     $('new-drawing').focus();
   });
 
+  // ===== Dialogs =====
+
+  for (const node of document.querySelectorAll('dialog [data-close]')) node.addEventListener('click', () => node.closest('dialog').close());
+  const openDialog = (open) => () => {
+    openMenu(false);
+    open();
+  };
+  $('drawings').addEventListener('click', drawings.open);
+  $('menu-drawings').addEventListener('click', openDialog(drawings.open));
+
+  const openShortcuts = () => $('shortcuts-dialog').showModal();
+  $('shortcuts-list').append(...Shortcuts.create());
+  $('menu-shortcuts').addEventListener('click', openDialog(openShortcuts));
+  if (Shortcuts.isMac) $('share-key').textContent = '⌥L';
+
+  // ===== What was open before a shared link or a saved drawing =====
+
+  // Kept until this tab is closed, also when the page is loaded again. Something
+  // that was only opened and not changed does not replace it.
+  function keepPrevious() {
+    preview.pen.drop();
+    if (!editor.doc.children.length || (previous && editor.doc === opened)) return;
+    previous = pack();
+    writeTab(PREVIOUS_KEY, previous);
+    showPrevious();
+  }
+
+  const showPrevious = () => ($('menu-restore').hidden = !previous);
+
+  // Tells about a drawing that was opened now.
+  function showOpened(text) {
+    opened = editor.doc;
+    notify(text, true);
+    $('stage').focus();
+  }
+
+  function findPrevious() {
+    const found = readTab(PREVIOUS_KEY);
+    try {
+      if (found) unpack(found);
+      previous = found;
+    } catch (error) {
+      if (!(error instanceof SvgDoc.DocError)) throw error;
+    }
+    showPrevious();
+  }
+
+  function restorePrevious() {
+    openMenu(false);
+    preview.pen.drop();
+    const { doc, name, origin } = unpack(previous);
+    previous = null;
+    writeTab(PREVIOUS_KEY, null);
+    showPrevious();
+    editor.replace(doc, name, origin);
+    drawings.check();
+    notify('');
+    $('stage').focus();
+  }
+  for (const id of ['notice-restore', 'menu-restore']) $(id).addEventListener('click', restorePrevious);
+
+  // ===== Shared links =====
+
+  async function openShared() {
+    const data = Share.fromHash(window.location.hash);
+    if (data === null) return;
+    window.history.replaceState(null, '', window.location.href.split('#')[0]);
+    let work;
+    try {
+      work = await Share.decode(data);
+    } catch (error) {
+      notify(`${error.message} Nothing was opened.`);
+      return;
+    }
+    keepPrevious();
+    editor.replace(work.doc, work.name);
+    showOpened(`“${work.name}” was opened from a shared link.`);
+  }
+
+  let shareLink = null;
+
+  // Whether the privacy note comes before the link is copied. Read each time, as
+  // another tab may have changed it.
+  const hasShareNote = () => Settings.get('share-note', true) !== false;
+  function showShareNote() {
+    $('menu-share-note').checked = hasShareNote();
+    $('share-skip').checked = !hasShareNote();
+  }
+  $('menu-share-note').addEventListener('change', ({ target }) => Settings.set('share-note', target.checked));
+  $('share-skip').addEventListener('change', ({ target }) => Settings.set('share-note', !target.checked));
+
+  // Says what the link has before it is copied, or copies it at once when that
+  // note is turned off. The link is made before the dialog opens, since a page may
+  // copy only right after a click. A browser that finds the key or the menu too
+  // long ago gets the dialog, with its button.
+  async function openShare() {
+    code.apply();
+    shareLink = await Share.create(window.location.href, { name: editor.name, doc: editor.doc });
+    const isNoteOff = shareLink && !hasShareNote();
+    if (isNoteOff && (await Dom.copy(shareLink))) {
+      Dom.toast('Link copied');
+      return;
+    }
+    showShareNote();
+    $('share-skip-line').hidden = !shareLink;
+    $('share-copy').hidden = !shareLink;
+    $('share-download').hidden = Boolean(shareLink);
+    $('share-note').textContent = shareLink
+      ? `${isNoteOff ? 'The link isn’t copied yet: press “Copy link”. ' : ''}Anyone with this link can see the whole drawing, with its hidden shapes and all names. It isn’t stored anywhere: everything is inside the link, after the #, which browsers never send to a server.`
+      : 'This drawing is too long for a link. Download it as an SVG file and send that instead.';
+    if (!$('share-dialog').open) $('share-dialog').showModal();
+    $(shareLink ? 'share-copy' : 'share-download').focus();
+  }
+  $('menu-share').addEventListener('click', async () => {
+    openMenu(false);
+    await openShare();
+    if (!$('share-dialog').open) $('more').focus();
+  });
+  $('share-copy').addEventListener('click', async ({ currentTarget }) => {
+    Dom.flash(currentTarget, (await Dom.copy(shareLink)) ? 'Copied' : 'Copying failed');
+  });
+  $('share-download').addEventListener('click', () => exporting.downloadCode());
+
   // ===== Export and import =====
 
-  // Without the characters that file names can't have.
-  const fileName = () => `${editor.name.replace(/[\\/:*?"<>|\p{Cc}\p{Cf}\s]+/gu, ' ').trim().replace(/^\.+|\.+$/g, '') || 'drawing'}.svg`;
-  for (const id of ['export', 'download']) {
-    $(id).addEventListener('click', () => {
-      Dom.download(fileName(), code.text(), 'image/svg+xml');
-      Dom.announce(`${fileName()} downloaded`);
-    });
-  }
+  $('export').addEventListener('click', exporting.open);
+  $('download').addEventListener('click', () => {
+    code.apply();
+    Dom.announce(`${exporting.downloadCode(codeOptions())} downloaded`);
+  });
 
   let waiting = null; // A drawing that was read and is to replace this one.
   let importCount = 0;
@@ -516,7 +710,28 @@ const App = (() => {
 
   // ===== Keyboard =====
 
+  // The keys that work everywhere on the page. Returns whether it was one.
+  function pageKey(event) {
+    const { target, key, code: place, shiftKey, altKey } = event;
+    const command = event.ctrlKey || event.metaKey;
+    let action = null;
+    if (command && !altKey && !shiftKey && key.toLowerCase() === 's') {
+      action = () => drawings.save() && Dom.flash($('drawings-label'), 'Saved');
+    } else if (altKey && !command && !shiftKey && place === 'KeyL') {
+      if (Shortcuts.isMac && Dom.isTyping(target)) return false; // It types a character there.
+      action = openShare;
+    } else if (key === '?' && !command && !altKey && !Dom.isTyping(target) && !target.matches?.('select')) action = openShortcuts;
+    if (!action) return false;
+    event.preventDefault();
+    if (!document.querySelector('dialog[open]')) {
+      openMenu(false);
+      action();
+    }
+    return true;
+  }
+
   document.addEventListener('keydown', (event) => {
+    if (pageKey(event) || document.querySelector('dialog[open]')) return;
     const { target, key, code: place, shiftKey, altKey } = event;
     if (event.defaultPrevented || altKey || Dom.isTyping(target)) return;
     const isInMenu = Boolean(target.closest?.('.menu'));
@@ -569,5 +784,10 @@ const App = (() => {
   panel.render();
   shapes.render();
   showGrid();
+  findPrevious();
+  drawings.check();
+  isStarted = true;
+  openShared();
+  window.addEventListener('hashchange', openShared);
   return {};
 })();

@@ -6,7 +6,8 @@
 //
 // read(text) returns { doc, skipped, summary, error }. `skipped` counts what was
 // left out by kind, and `summary` says so in one line, or is empty. When the
-// file can't be read, `doc` is null and `error` says why.
+// file can't be read, `doc` is null and `error` says why, with its `line` where
+// that is known.
 const SvgRead = (() => {
   const MAX_BYTES = 5 * 1024 * 1024;
   const SVG = 'http://www.w3.org/2000/svg';
@@ -607,6 +608,14 @@ const SvgRead = (() => {
       else if ((namespace === SVG || namespace === '') && name !== 'metadata') skip(OTHER);
     }
 
+    // What a browser shows of a <switch>: the first part that needs no extension.
+    // Illustrator puts its own data before the artwork. Parts for a language are
+    // only for when there is no other.
+    function choiceOf(node) {
+      const usable = elementsOf(node).filter((child) => isSvg(child) && !child.attributes.has('requiredExtensions') && !['title', 'desc'].includes(child.name));
+      return usable.find((child) => !child.attributes.has('systemLanguage')) ?? usable[0];
+    }
+
     function readChildren(node, style, view, keepsSpace) {
       return elementsOf(node).flatMap((child) => readElement(child, style, view, keepsSpace));
     }
@@ -623,7 +632,7 @@ const SvgRead = (() => {
         for (const child of elementsOf(node)) if (!SHAPES.has(child.name) && !['g', 'text', 'title', 'desc', ...Object.keys(GRADIENTS)].includes(child.name)) leaveOut(child);
         return [];
       }
-      const isGroup = name === 'g' || name === 'svg';
+      const isGroup = name === 'g' || name === 'svg' || name === 'switch';
       if (!isGroup && name !== 'text' && !SHAPES.has(name)) {
         leaveOut(node);
         return [];
@@ -648,8 +657,10 @@ const SvgRead = (() => {
           inner = nested.view;
           common.matrix = SvgGeom.multiply(common.matrix, nested.matrix);
         }
-        const children = readChildren(node, style, inner, keepsSpace);
-        if (!children.length) return [];
+        const chosen = name === 'switch' ? { children: [choiceOf(node)].filter(Boolean) } : node;
+        const children = readChildren(chosen, style, inner, keepsSpace);
+        // A switch is only worth a group for what it does itself.
+        if (!children.length || (name === 'switch' && !attributes.has('transform') && common.opacity === 1 && common.isShown)) return children;
         return [withMatrix(add('group', { name: common.name, opacity: common.opacity, visible: common.isShown, children }), common.matrix)];
       }
       if (name === 'text') return readText(node, style, view, common);
@@ -710,14 +721,14 @@ const SvgRead = (() => {
   }
 
   function read(text) {
-    const failed = (error) => ({ doc: null, skipped: {}, summary: '', error });
+    const failed = (error, line = null) => ({ doc: null, skipped: {}, summary: '', error, line });
     if (typeof text !== 'string') return failed('This is not an SVG file');
     if (text.length > MAX_BYTES || new TextEncoder().encode(text).length > MAX_BYTES) return failed('The file is larger than 5 MB');
     try {
-      const result = readRoot(Xml.parse(text, { maxDepth: SvgDoc.LIMITS.depth, maxElements: SvgDoc.LIMITS.elements }));
+      const result = readRoot(Xml.parse(text, { maxDepth: SvgDoc.LIMITS.depth, maxElements: SvgDoc.LIMITS.elements, maxBytes: MAX_BYTES }));
       return result.error ? failed(result.error) : { ...result, error: null };
     } catch (error) {
-      if (error instanceof Xml.XmlError || error instanceof SvgDoc.DocError) return failed(error.message);
+      if (error instanceof Xml.XmlError || error instanceof SvgDoc.DocError) return failed(error.message, error.line);
       throw error;
     }
   }

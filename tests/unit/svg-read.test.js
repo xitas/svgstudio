@@ -259,6 +259,20 @@ test('reads an older file from Illustrator, with a DOCTYPE and classes', () => {
   assert.doesNotMatch(SvgWrite.toSvg(doc) + SvgWrite.toProject(doc), /class|st0|DOCTYPE|<style/);
 });
 
+test('reads a file from Illustrator that keeps its editing data', () => {
+  const { doc, summary } = read(fixture('illustrator-editing.svg'));
+  assert.equal(summary, '');
+  assert.equal(types(doc), 'group rect path');
+  assert.doesNotMatch(SvgWrite.toSvg(doc) + SvgWrite.toProject(doc), /adobe|ENTITY|pgf/i);
+});
+
+test('shows one part of a switch, as browsers do', () => {
+  const content = (inner) => types(read(wrap(`<switch>${inner}</switch>`)).doc);
+  assert.equal(content('<rect systemLanguage="de"/><circle/><ellipse/>'), 'circle');
+  assert.equal(content('<rect systemLanguage="de"/>'), 'rect');
+  assert.equal(content('<rect requiredExtensions="x"/>'), '');
+});
+
 test('reads a file from an older Inkscape, with a DOCTYPE', () => {
   const doctype = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"\n"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">\n';
   const text = fixture('inkscape.svg').replace('<svg', `${doctype}<svg`);
@@ -266,7 +280,7 @@ test('reads a file from an older Inkscape, with a DOCTYPE', () => {
 });
 
 test('files from editors stay the same once written', () => {
-  for (const name of ['inkscape.svg', 'figma.svg', 'illustrator.svg', 'illustrator-classes.svg', 'hostile.svg']) {
+  for (const name of ['inkscape.svg', 'figma.svg', 'illustrator.svg', 'illustrator-classes.svg', 'illustrator-editing.svg', 'hostile.svg']) {
     for (const options of [{}, { decimals: 0 }, { decimals: 3, pretty: false }]) {
       const written = SvgWrite.toSvg(read(fixture(name)).doc, options);
       const { doc, summary } = read(written);

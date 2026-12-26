@@ -3,17 +3,26 @@
 // A small, strict XML parser for files that can't be trusted. Pure: it builds
 // plain objects and never touches the page.
 //
-// A DOCTYPE may only name a kind of document, which is passed over: the DTD it
-// points to is never loaded. One with declarations of its own is refused, and
-// with it every entity. Only the five entities of XML itself and character
-// numbers are read.
+// A DOCTYPE may name a kind of document, which is passed over: the DTD it points
+// to is never loaded. Of its own declarations, only short names for plain texts
+// are allowed, as Illustrator writes them for its namespaces. Such a text is put
+// in once and never read again, so it can't hold tags or other entities. A
+// DOCTYPE with anything else is refused.
 //
 // parse() returns { root, instructions }. An element is { name, namespace,
 // attributes, children }: the name without its prefix, the attributes in a Map,
 // and children that are elements or strings. `instructions` has the names of the
 // <?…?> parts, other than <?xml?>.
 const Xml = (() => {
-  class XmlError extends Error {}
+  class XmlError extends Error {
+    constructor(message, line = null) {
+      super(message);
+      this.line = line; // Where it is, counted from 1.
+    }
+  }
+
+  const MAX_ENTITIES = 50;
+  const MAX_ENTITY = 1000; // Characters.
 
   const OWN_DECLARATIONS =
     "This file has its own DOCTYPE declarations, which SVGStudio doesn't read yet. " +
@@ -33,11 +42,21 @@ const Xml = (() => {
   const LITERAL = `[ \\t\\n]+(?:"[^"]*"|'[^']*')`;
   // Up to its end, or to the start of its own declarations.
   const DOCTYPE = new RegExp(`<!DOCTYPE[ \\t\\n]+${NAME_PATTERN}(?:[ \\t\\n]+(?:SYSTEM|PUBLIC${LITERAL})${LITERAL})?[ \\t\\n]*([>[])`, 'iy');
+  const SPACE = '[ \\t\\n]';
+  const ENTITY = new RegExp(`${SPACE}*<!ENTITY${SPACE}+(${NAME_PATTERN})${SPACE}+(?:"([^"&%<]*)"|'([^'&%<]*)')${SPACE}*>`, 'y');
+  const DOCTYPE_END = new RegExp(`${SPACE}*\\]${SPACE}*>`, 'y');
+  const REFERENCE = new RegExp(`&(?:#(\\d{1,8});|#x([\\da-f]{1,8});|(${NAME_PATTERN});)?`, 'gi');
   const FORBIDDEN = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
 
-  function parse(source, { maxDepth = 64, maxElements = 10_000 } = {}) {
+  const sizeOf = (text) => new TextEncoder().encode(text).length;
+
+  // maxBytes is for the text with its entities put in.
+  function parse(source, { maxDepth = 64, maxElements = 10_000, maxBytes = 5 * 1024 * 1024 } = {}) {
     const text = source.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
     const instructions = [];
+    const entities = new Map(ENTITIES);
+    const sizes = new Map(); // By entity, how much longer the text gets.
+    let bytes = 0;
     const open = []; // { element, name, scope } from the root inwards.
     let root = null;
     let hasDoctype = false;
@@ -46,13 +65,20 @@ const Xml = (() => {
 
     const fail = (reason, position = at) => {
       const line = text.slice(0, position).split('\n').length;
-      throw new XmlError(`${reason} (line ${line})`);
+      throw new XmlError(`${reason} (line ${line})`, line);
+    };
+    const refuseDeclarations = () => {
+      throw new XmlError(OWN_DECLARATIONS, text.slice(0, at).split('\n').length);
     };
 
     const decode = (value) => {
       if (!value.includes('&')) return value;
-      return value.replace(/&(?:#(\d{1,8});|#x([\da-f]{1,8});|([a-z]{1,8});)?/gi, (_, decimal, hex, name) => {
-        if (name) return ENTITIES.get(name) ?? fail(`Unknown entity &${name};`);
+      return value.replace(REFERENCE, (_, decimal, hex, name) => {
+        if (name) {
+          bytes += sizes.get(name) ?? 0;
+          if (bytes > maxBytes) refuseDeclarations();
+          return entities.get(name) ?? fail(`Unknown entity &${name.slice(0, 50)};`);
+        }
         const code = decimal ? parseInt(decimal, 10) : parseInt(hex ?? '', 16);
         if (!(code <= 0x10ffff) || FORBIDDEN.test(String.fromCodePoint(code))) fail('A bad character reference');
         return String.fromCodePoint(code);
@@ -71,6 +97,27 @@ const Xml = (() => {
       if (to < 0) fail(`Unfinished ${what}`);
       at = to + end.length;
       return text.slice(from, to);
+    };
+
+    // The declarations of a DOCTYPE, from after its "[".
+    const readEntities = (from) => {
+      ENTITY.lastIndex = from;
+      let end = from;
+      for (let count = 1, match; (match = ENTITY.exec(text)); count++) {
+        const [, name, double, single] = match;
+        const value = double ?? single;
+        if (count > MAX_ENTITIES || value.length > MAX_ENTITY || ENTITIES.has(name)) refuseDeclarations();
+        // The first one counts, as XML says.
+        if (!entities.has(name)) {
+          entities.set(name, value.replace(/[\t\n]/g, ' '));
+          sizes.set(name, sizeOf(value) - sizeOf(name) - 2);
+        }
+        end = ENTITY.lastIndex;
+      }
+      DOCTYPE_END.lastIndex = end;
+      if (!DOCTYPE_END.test(text)) refuseDeclarations();
+      bytes = sizeOf(text);
+      return DOCTYPE_END.lastIndex;
     };
 
     const split = (name) => (name.includes(':') ? name.split(':') : ['', name]);
@@ -133,10 +180,9 @@ const Xml = (() => {
         if (!/^<!doctype/i.test(text.slice(at, at + 9))) fail('A declaration, which is not allowed');
         DOCTYPE.lastIndex = at;
         const end = DOCTYPE.exec(text)?.[1];
-        if (end === '[') throw new XmlError(OWN_DECLARATIONS);
         if (!end || root || hasDoctype) fail('A bad DOCTYPE');
         hasDoctype = true;
-        at = DOCTYPE.lastIndex;
+        at = end === '[' ? readEntities(DOCTYPE.lastIndex) : DOCTYPE.lastIndex;
       } else if (text.startsWith('<?', at)) {
         const target = readUntil('<?', '?>', 'instruction').split(/[ \t\n]/, 1)[0];
         if (target.toLowerCase() !== 'xml') instructions.push(target);

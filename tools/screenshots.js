@@ -1,8 +1,8 @@
 'use strict';
 
 // Saves the page in both themes at desktop and phone size to screenshots/: empty,
-// with the example, where a shape is selected, and with the points of a path, a
-// gradient and a group.
+// with the example, where a shape is selected, with the points of a path, a
+// gradient and a group, and with each dialog and the code being edited.
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
 const { createServer, listen } = require('./serve.js');
@@ -92,6 +92,55 @@ async function main() {
         await page.getByRole('button', { name: 'Shapes of Group' }).click();
         await page.getByRole('button', { name: 'Star', exact: true }).click();
         await save('-group');
+
+        // The theme can't be switched behind a dialog, so each is opened twice.
+        const saveDialog = async (name, open) => {
+          for (const theme of ['Light', 'Dark']) {
+            await more.click();
+            await page.getByRole('button', { name: `${theme} theme` }).click();
+            await more.click();
+            await open();
+            const file = path.join(OUTPUT, `${size}-${name}-${theme.toLowerCase()}.png`);
+            await page.screenshot({ path: file, animations: 'disabled' });
+            console.log(file);
+            await page.keyboard.press('Escape');
+          }
+        };
+        const fromMenu = (id) => async () => {
+          await more.click();
+          await page.locator(id).click();
+        };
+        const openDrawings = isPhone ? fromMenu('#menu-drawings') : () => page.locator('#drawings').click();
+        await openDrawings();
+        for (const name of ['Badge', 'Badge at night', 'Badge, small']) {
+          await page.getByRole('button', { name: 'Save as…' }).click();
+          await page.getByLabel('Name', { exact: true }).fill(name);
+          await page.keyboard.press('Enter');
+        }
+        await page.keyboard.press('Escape');
+        await saveDialog('export', () => page.getByRole('button', { name: 'Export', exact: true }).click());
+        await saveDialog('drawings', async () => {
+          await openDrawings();
+          await page.waitForFunction(() => [...document.querySelectorAll('.library-picture')].slice(0, 2).every((image) => image.naturalWidth));
+        });
+        await saveDialog('share', fromMenu('#menu-share'));
+        await saveDialog('shortcuts', fromMenu('#menu-shortcuts'));
+        await saveDialog('menu-share', () => more.click());
+        const switchNote = async () => {
+          await more.click();
+          await page.getByLabel('Privacy note before sharing').click();
+          await more.click();
+        };
+        await switchNote();
+        await saveDialog('share-copied', fromMenu('#menu-share'));
+        await switchNote();
+        if (isPhone) await tab('Code');
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        const text = page.locator('#code-text');
+        await text.fill((await text.inputValue()).replace('<rect', '<rect x'));
+        await page.getByRole('button', { name: 'Apply' }).click();
+        await page.locator('#code-status.is-wrong').waitFor();
+        await save('-code-edit');
         await page.close();
       }),
     );

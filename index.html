@@ -35,11 +35,12 @@
       <div class="header-actions">
         <button type="button" class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4"/></svg></button>
         <button type="button" class="icon-button not-phone" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4"/></svg></button>
+        <button type="button" class="button ghost not-phone" id="drawings"><span id="drawings-label">Drawings</span><span class="dot" id="unsaved" title="Unsaved changes" hidden><span class="sr-only">, unsaved changes</span></span></button>
         <button type="button" class="button ghost not-phone" id="import">Import SVG</button>
-        <button type="button" class="button primary" id="export" title="Download the drawing as an .svg file">Export</button>
+        <button type="button" class="button primary" id="export" aria-haspopup="dialog" title="Download or copy the drawing as SVG or PNG">Export</button>
         <input type="file" id="import-file" accept=".svg,image/svg+xml" aria-label="SVG file to import" tabindex="-1" hidden>
         <div class="more" id="more-holder">
-          <button type="button" id="more" class="icon-button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="more-menu">⋯</button>
+          <button type="button" id="more" class="icon-button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="more-menu">⋯<span class="dot phone-only" id="unsaved-phone" hidden></span></button>
           <div id="more-menu" class="menu" hidden>
             <div class="menu-item"><span aria-hidden="true">Theme</span>
               <div class="theme-switch" role="group" aria-label="Theme">
@@ -49,7 +50,9 @@
               </div>
             </div>
             <div class="menu-arrange" id="menu-arrange"></div>
+            <button type="button" id="menu-restore" class="menu-item" hidden>Restore my previous work</button>
             <button type="button" id="menu-redo" class="menu-item phone-only">Redo</button>
+            <button type="button" id="menu-drawings" class="menu-item phone-only">Drawings<span class="note" id="menu-unsaved" hidden>unsaved changes</span></button>
             <button type="button" id="menu-import" class="menu-item phone-only">Import SVG</button>
             <label class="menu-item">Decimals
                   <select data-setting="decimals">
@@ -61,6 +64,9 @@
                     <option value="true">Pretty</option><option value="false">Minified</option>
                   </select>
                 </label>
+            <label class="menu-item">Privacy note before sharing<input type="checkbox" id="menu-share-note"></label>
+            <button type="button" id="menu-share" class="menu-item" aria-keyshortcuts="Alt+L">Copy share link<span class="menu-key" id="share-key" aria-hidden="true">Alt+L</span></button>
+            <button type="button" id="menu-shortcuts" class="menu-item" aria-keyshortcuts="Shift+Slash">Keyboard shortcuts<span class="menu-key" aria-hidden="true">?</span></button>
             <button type="button" id="new-drawing" class="menu-item">New drawing</button>
             <div id="new-confirm" class="confirm" role="alertdialog" aria-labelledby="new-confirm-text" hidden>
               <p id="new-confirm-text">Start with an empty drawing? Undo brings this one back until you close the page.</p>
@@ -76,12 +82,19 @@
     <main id="main" tabindex="-1">
       <div class="notice" id="notice" role="alert" hidden>
         <span id="notice-text"></span>
+        <button type="button" class="button small" id="notice-restore" hidden>Restore my previous work</button>
         <button type="button" class="icon-button" id="notice-close" aria-label="Close the message" title="Close the message">×</button>
       </div>
       <div class="notice" id="replace-confirm" role="alertdialog" aria-labelledby="replace-text" hidden>
         <span class="notice-text" id="replace-text"></span>
         <button type="button" class="button small" id="replace-yes">Replace</button>
         <button type="button" class="button small ghost" id="replace-no">Keep</button>
+      </div>
+
+      <div class="notice" id="conflict" role="alert" hidden>
+        <span class="notice-text">This drawing was changed in another tab</span>
+        <button type="button" class="button small" id="load-theirs">Load theirs</button>
+        <button type="button" class="button small" id="keep-mine">Keep mine</button>
       </div>
 
       <div class="workbench" id="workbench">
@@ -125,9 +138,10 @@
           <div class="column-head">
             <h2 id="code-title">Code</h2>
             <span class="note" id="code-size"></span>
+            <button type="button" class="toggle" id="code-edit" aria-pressed="false" title="Change the drawing by its code">Edit</button>
             <button type="button" class="icon-button mono not-phone" id="code-close" aria-label="Hide the code" title="Hide the code" aria-expanded="true" aria-controls="code-panel">&lt;/&gt;</button>
           </div>
-          <div class="code-settings">
+          <div class="code-settings" id="code-settings">
           <label>Decimals
             <select data-setting="decimals">
               <option>0</option><option>1</option><option>2</option><option>3</option>
@@ -140,6 +154,17 @@
           </label>
           </div>
           <div class="code" id="code" tabindex="0" role="region" aria-label="SVG code"></div>
+          <div class="code-editor" id="code-editor" hidden>
+            <div class="code-area">
+              <div class="code-mark" id="code-mark" hidden></div>
+              <textarea id="code-text" class="mono" aria-label="SVG code" aria-describedby="code-status" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+            </div>
+            <div class="code-answer">
+              <p id="code-status" role="status"></p>
+              <button type="button" class="button small" id="code-apply">Apply</button>
+              <button type="button" class="button small ghost" id="code-discard" title="Go back to the code of the drawing" hidden>Discard</button>
+            </div>
+          </div>
           <div class="column-foot">
             <button type="button" class="button" id="copy-code">Copy code</button>
             <button type="button" class="button" id="download">Download .svg</button>
@@ -156,6 +181,99 @@
 
     <div class="menu chip-menu" id="chip-menu" role="menu" hidden></div>
     <p class="sr-only" id="announce" aria-live="polite"></p>
+    <p class="toast" id="toast" aria-hidden="true" hidden></p>
+
+    <dialog class="dialog" id="export-dialog" aria-labelledby="export-title">
+      <div class="dialog-head">
+        <h2 id="export-title">Export</h2>
+        <button type="button" class="button small ghost" data-close>Close</button>
+      </div>
+      <div class="dialog-body">
+        <section class="export-part" aria-labelledby="export-svg-title">
+          <h3 id="export-svg-title">SVG</h3>
+          <div class="export-options">
+            <label>Decimals
+              <select data-setting="decimals">
+                <option>0</option><option>1</option><option>2</option><option>3</option>
+              </select>
+            </label>
+            <label>Format
+              <select data-setting="pretty">
+                <option value="true">Pretty</option><option value="false">Minified</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="export-hidden">Hidden shapes</label>
+            <label class="check"><input type="checkbox" id="export-background">Background</label>
+          </div>
+          <div class="export-buttons">
+            <button type="button" class="button primary" id="export-svg">Download .svg</button>
+            <span class="note" id="svg-size"></span>
+            <button type="button" class="button" id="export-copy">Copy SVG code</button>
+            <button type="button" class="button" id="export-css" title="A url(&quot;data:…&quot;), as for background-image">Copy for CSS</button>
+          </div>
+        </section>
+        <section class="export-part" aria-labelledby="export-png-title">
+          <h3 id="export-png-title">PNG</h3>
+          <div class="export-options" id="png-options">
+            <label class="check"><input type="checkbox" id="png-background">Background</label>
+          </div>
+          <div class="export-buttons">
+            <button type="button" class="button primary" id="export-png">Download .png</button>
+            <span class="note" id="png-size"></span>
+          </div>
+          <p class="note">Texts are drawn with the fonts installed on this device.</p>
+        </section>
+        <p class="dialog-status" id="export-status" role="status"></p>
+      </div>
+    </dialog>
+
+    <dialog class="dialog" id="drawings-dialog" aria-labelledby="drawings-title">
+      <div class="dialog-head">
+        <h2 id="drawings-title">Drawings</h2>
+        <button type="button" class="button small ghost" data-close>Close</button>
+      </div>
+      <div class="library-current">
+        <p id="library-state"></p>
+        <div class="library-buttons" id="library-buttons">
+          <button type="button" class="button primary" id="library-save" aria-keyshortcuts="Control+S Meta+S">Save</button>
+          <button type="button" class="button" id="library-save-as">Save as…</button>
+        </div>
+        <div class="library-buttons" id="library-form" role="group" aria-label="Save as" hidden>
+          <input type="text" id="library-name" aria-label="Name" maxlength="100" autocomplete="off" spellcheck="false">
+          <button type="button" class="button primary" id="library-confirm">Save</button>
+          <button type="button" class="button ghost" id="library-cancel">Cancel</button>
+        </div>
+        <p class="dialog-status" id="library-status" role="status"></p>
+      </div>
+      <input type="search" id="library-search" aria-label="Search the saved drawings" placeholder="Search" autocomplete="off" spellcheck="false">
+      <ul class="library-list" id="library-list" aria-label="Saved drawings"></ul>
+      <div class="dialog-buttons">
+        <button type="button" class="button" id="library-export">Export all</button>
+        <button type="button" class="button" id="library-import">Import</button>
+        <input type="file" id="library-file" accept=".json,application/json" aria-label="File with drawings" tabindex="-1" hidden>
+      </div>
+    </dialog>
+
+    <dialog class="dialog" id="share-dialog" aria-labelledby="share-title" aria-describedby="share-note">
+      <div class="dialog-head">
+        <h2 id="share-title">Copy share link</h2>
+        <button type="button" class="button small ghost" data-close>Close</button>
+      </div>
+      <p id="share-note"></p>
+      <label class="check" id="share-skip-line"><input type="checkbox" id="share-skip">Don’t show this again</label>
+      <div class="dialog-buttons">
+        <button type="button" class="button primary" id="share-copy">Copy link</button>
+        <button type="button" class="button primary" id="share-download" hidden>Download .svg</button>
+      </div>
+    </dialog>
+
+    <dialog class="dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <div class="dialog-head">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <button type="button" class="button small ghost" data-close>Close</button>
+      </div>
+      <div class="shortcuts-scroller" id="shortcuts-list" tabindex="0" role="region" aria-label="List of shortcuts"></div>
+    </dialog>
   </div>
 
   <script src="assets/js/svg-geom.js"></script>
@@ -172,6 +290,10 @@
   <script src="assets/js/shape-form.js"></script>
   <script src="assets/js/editor.js"></script>
   <script src="assets/js/example.js"></script>
+  <script src="assets/js/svg-export.js"></script>
+  <script src="assets/js/code-edit.js"></script>
+  <script src="assets/js/library.js"></script>
+  <script src="assets/js/share.js"></script>
   <script src="assets/js/dom.js"></script>
   <script src="assets/js/select-tool.js"></script>
   <script src="assets/js/path-tool.js"></script>
@@ -183,6 +305,9 @@
   <script src="assets/js/shape-panel.js"></script>
   <script src="assets/js/shapes-row.js"></script>
   <script src="assets/js/code-panel.js"></script>
+  <script src="assets/js/export-dialog.js"></script>
+  <script src="assets/js/library-panel.js"></script>
+  <script src="assets/js/shortcuts.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

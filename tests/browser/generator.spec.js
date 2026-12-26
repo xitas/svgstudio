@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { test, expect, parts, pick, CONTROL } = require('./parts.js');
+const { test, expect, parts, pick, checkSizes, CONTROL } = require('./parts.js');
 
 const SKIPPING = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><script>x</script>
   <rect x="10" y="10" width="50" height="40" fill="teal"/><image href="https://evil.example/a.png" width="9" height="9"/></svg>`;
@@ -74,7 +74,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
     await page.getByRole('button', { name: /^Canvas 480 × 360 · background transparent/ }).click();
     await page.getByLabel('Canvas width').fill('600');
     await pick(page.locator('#canvas-form').getByRole('radio', { name: 'Color' }));
-    await page.getByLabel('Background', { exact: true }).fill('white');
+    await page.getByRole('textbox', { name: 'Background', exact: true }).fill('white');
     await expect(page.getByRole('button', { name: /^Canvas 600 × 360 · background #ffffff/ })).toBeVisible();
     await expect(page.locator('.drawing')).toHaveAttribute('viewBox', '0 0 600 360');
     await expect(drawing('> rect').first()).toHaveAttribute('width', '600');
@@ -242,10 +242,10 @@ test('the code follows the drawing, and is copied and downloaded', async ({ page
   await expect(lit).toContainText('<rect');
 
   const download = async (name) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), button(name).click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#code-panel').getByRole('button', { name }).click()]);
     return [file.suggestedFilename(), await fs.readFile(await file.path())];
   };
-  const [name, bytes] = await download('Export');
+  const [name, bytes] = await download('Download .svg');
   expect(name).toBe('Badge.svg');
   expect(String(bytes)).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="480" height="360" viewBox="0 0 480 360">\n {2}<circle [^]*<\/svg>\n$/);
   await expect(page.locator('#code-size')).toHaveText(`${bytes.length} bytes`);
@@ -344,6 +344,28 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
   });
 });
 
+test('nothing in the header or above the preview overlaps', async ({ page }) => {
+  await page.goto('');
+  await parts(page).example();
+  await page.getByRole('textbox', { name: 'Name of the drawing' }).fill('A badge with quite a long name for its size');
+  for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const overlaps = await page.evaluate(() => {
+      const found = [];
+      for (const head of ['.site-header', '.canvas-head']) {
+        const shown = [...document.querySelector(head).querySelectorAll('.logo, .site-title, .pill, input, #document-size, .zoom-value, button')].filter((node) => node.checkVisibility() && node.getBoundingClientRect().width > 1);
+        const boxes = shown.map((node) => [node.id || node.textContent, node.getBoundingClientRect()]);
+        for (const [i, [name, box]] of boxes.entries()) {
+          if (box.right > innerWidth) found.push(name);
+          for (const [other, { left, right }] of boxes.slice(i + 1)) if (box.right > left + 0.5 && right > box.left + 0.5) found.push(`${name} and ${other}`);
+        }
+      }
+      return found;
+    });
+    expect(overlaps, `at ${width} pixels`).toEqual([]);
+  }
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
@@ -352,29 +374,7 @@ test.describe('on a phone', () => {
     await page.goto('');
     const { chips, stage, outline, field, button, code, at, drawing, example, choose } = parts(page);
     const tab = (name) => page.getByRole('navigation', { name: 'Panels' }).getByRole('button', { name }).tap();
-    // Also with letters that take hardly any room, as a control must not owe its
-    // size to a wide font.
-    const checkSizes = async () => {
-      const found = await page.evaluate(() => {
-        const small = [];
-        const narrow = new CSSStyleSheet();
-        narrow.replaceSync('* { letter-spacing: -0.45em !important; }');
-        for (const sheets of [[], [narrow]]) {
-          document.adoptedStyleSheets = sheets;
-          for (const node of document.querySelectorAll('button, select, summary, textarea, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
-            if (!node.checkVisibility()) continue;
-            const { width, height } = node.getBoundingClientRect();
-            const isField = node.matches('input, select, textarea');
-            if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
-          }
-        }
-        document.adoptedStyleSheets = [];
-        const { scrollWidth, clientWidth } = document.documentElement;
-        return { small, sideways: scrollWidth > clientWidth };
-      });
-      expect(found).toEqual({ small: [], sideways: false });
-    };
-    await checkSizes();
+    await checkSizes(page);
     const { height } = await stage.boundingBox();
     expect(height).toBeGreaterThan(740 * 0.3);
     await example();
@@ -388,7 +388,7 @@ test.describe('on a phone', () => {
     await choose('Stroke', 'Gradient');
     for (const name of ['More', 'Arrange']) await page.locator('#shape-panel summary', { hasText: name }).tap();
     await page.getByRole('button', { name: /^Canvas 480/ }).tap();
-    await checkSizes();
+    await checkSizes(page);
     await page.getByRole('button', { name: /^Canvas 480/ }).tap();
     await button('Done').tap();
     await expect(button('Add rectangle')).toBeInViewport();
@@ -396,18 +396,18 @@ test.describe('on a phone', () => {
     await tab('Shapes');
     await expect(chips).toHaveCount(5);
     await expect(field('Width')).toBeHidden();
-    await checkSizes();
+    await checkSizes(page);
     await button('Actions for Title').tap();
-    await checkSizes();
+    await checkSizes(page);
     await page.getByRole('menuitem', { name: /^Delete/ }).tap();
     await expect(chips).toHaveCount(4);
 
     await tab('Code');
     await expect(code).toContainText('<polygon');
     await expect(button('Copy code')).toBeInViewport();
-    await checkSizes();
+    await checkSizes(page);
     await button('More actions').tap();
-    await checkSizes();
+    await checkSizes(page);
     await expect(page.getByText('Your drawings stay on this device.')).toBeVisible();
     await expect(page.getByText('Stays on this device', { exact: true })).toBeHidden();
     await expect(button('Redo')).toBeDisabled();

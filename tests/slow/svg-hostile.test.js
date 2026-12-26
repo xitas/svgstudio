@@ -15,7 +15,7 @@ const folder = path.join(ROOT, 'tests', 'fixtures');
 const FILES = fs.readdirSync(folder).map((name) => fs.readFileSync(path.join(folder, name), 'utf8'));
 const PIECES = [
   '<script>hacked()</script>', '<script', '</', '/>', '>', '<', '"', "'", '&', ';', '&#0;', '&#x3c;script&#x3e;', '&lt;', '<!--', '-->', '<![CDATA[', ']]>', '<?', '?>',
-  '<!DOCTYPE svg [<!ENTITY a "b">]>', '&a;', ' onload="hacked()"', ' href="javascript:hacked()"', ' xlink:href="data:text/html,x"', ' style="fill:url(javascript:hacked())"',
+  '<!DOCTYPE svg [<!ENTITY a "b">]>', '<!ENTITY a "&a;">', '&ns_ai;', '%a;', '&a;', ' onload="hacked()"', ' href="javascript:hacked()"', ' xlink:href="data:text/html,x"', ' style="fill:url(javascript:hacked())"',
   '<foreignObject>', '</g>', '<g>', '<svg>', '<use href="#a"/>', '<defs>', 'NaN', '1e999', '-1e308', '1e308', '-', '.', 'e', '%', '0', ',', '(', ')', 'url(#', 'matrix(', 'scale(0)',
   ' transform="scale(1e9)"', ' transform="matrix(0 0 0 0 0 0)"', ' id="__proto__"', ' fill="url(#__proto__)"', ' type="constructor"', ' d="M0 0A"', 'M', 'z', '\0', '\ud800', '\ufffe', '\u2028',
   ' xmlns=""', '<style>', '</style>', '.st0{fill:red}', '@media x{', '{', '}', '/*', '*/', ':', ' class="st0 st1"', '<!DOCTYPE svg>', ' xmlns:svg="x"', ' font-size="0"', ' viewBox="0 0 1e-9 1e9"', ' width="0.00000001"', '\n', '\t', '😀',

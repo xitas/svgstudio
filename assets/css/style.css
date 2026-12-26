@@ -161,6 +161,7 @@ main:focus {
 }
 
 .icon-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -200,7 +201,8 @@ main:focus {
   cursor: pointer;
 }
 
-.check input {
+.check input,
+.menu-item input {
   width: 1.125rem;
   height: 1.125rem;
   margin: 0;
@@ -500,6 +502,377 @@ button.menu-item:hover {
 .notice-text {
   flex: 1 1 14rem;
   overflow-wrap: anywhere;
+}
+
+/* ===== Dialogs ===== */
+.dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: 0.75rem;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1.25rem;
+}
+
+.dialog h2,
+.dialog h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.dialog h3 {
+  font-size: 1rem;
+}
+
+.dialog > p {
+  margin: 0;
+  padding: 0 1.25rem 0.75rem;
+}
+
+.dialog-body {
+  overflow-y: auto;
+}
+
+.dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem 1.25rem;
+}
+
+#share-skip-line {
+  align-self: flex-start;
+  margin: 0.75rem 1.25rem 0;
+}
+
+/* Says that something is done, for a moment. */
+.toast {
+  position: fixed;
+  top: 7.5rem;
+  left: 50%;
+  z-index: 9; /* Below the menus. */
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border-radius: 0.5rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dialog-status {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.dialog-status:empty {
+  display: none;
+}
+
+/* What is not saved yet. */
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: 0.5rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.icon-button .dot {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  margin: 0;
+}
+
+/* ===== Export ===== */
+.export-part {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.export-options,
+.export-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.export-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.export-options .field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.export-options .field > label {
+  margin: 0;
+}
+
+.export-options .field input {
+  width: 5.5rem;
+}
+
+.export-options .field-problem {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.export-options select {
+  min-height: 2.25rem;
+  padding: 0 0.375rem;
+  background: var(--field);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: 0.375rem;
+  font: inherit;
+}
+
+.export-options .check:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.export-buttons .note {
+  margin-right: auto;
+  font-size: 0.875rem;
+}
+
+#export-status {
+  padding: 0 1.25rem 1.25rem;
+}
+
+/* ===== Saved drawings ===== */
+.library-current {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 1.25rem 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.library-current p {
+  margin: 0;
+}
+
+.library-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+#library-name,
+#library-search,
+.library-rename {
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  background: var(--field);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+#library-name {
+  flex: 1 1 10rem;
+}
+
+#library-search {
+  margin: 0 1.25rem 0.75rem;
+}
+
+#library-search::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+.library-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 1.25rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.library-list > .note {
+  padding: 1rem 0;
+}
+
+.library-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.5rem 0;
+}
+
+.library-row + .library-row {
+  border-top: 1px solid var(--line);
+}
+
+.library-pick {
+  display: flex;
+  flex: 1 1 15rem;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.25rem;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: 0.5rem;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library-pick:hover {
+  background: var(--button-hover);
+}
+
+.library-pick[aria-current] .library-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.library-picture {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: contain;
+  background: repeating-conic-gradient(var(--checker-2) 0 25%, var(--checker-1) 0 50%) 0 0 / 0.75rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+}
+
+.library-text {
+  display: grid;
+  min-width: 0;
+}
+
+.library-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.library-details {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.library-pick:hover .library-details {
+  color: var(--text);
+}
+
+.library-rename {
+  flex: 1 1 15rem;
+}
+
+/* What is left of something deleted, until it can't be brought back. */
+.undo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--control-border);
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* ===== Shortcuts ===== */
+#shortcuts-dialog {
+  width: min(44rem, calc(100vw - 2rem));
+}
+
+.shortcuts-scroller {
+  padding: 0 1.25rem 0.75rem;
+  overflow: auto;
+}
+
+.shortcuts-scroller:focus-visible {
+  outline-offset: -2px;
+}
+
+.shortcuts-scroller .note {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.shortcuts th,
+.shortcuts td {
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.75rem;
+  text-align: left;
+}
+
+.shortcuts tbody th {
+  font-weight: 400;
+}
+
+.shortcuts thead th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.keys {
+  white-space: nowrap;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5rem;
+  padding: 0 0.375rem;
+  background: var(--button-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 0.25rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+  text-align: center;
 }
 
 /* ===== Columns ===== */
@@ -959,7 +1332,9 @@ button.menu-item:hover {
   min-width: 0;
   font-size: 0.875rem;
   text-align: left;
+  text-overflow: ellipsis;
   white-space: pre;
+  overflow: hidden;
 }
 
 .zoom {
@@ -1391,6 +1766,78 @@ button.menu-item:hover {
   outline-offset: -2px;
 }
 
+.code-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+
+.code-area {
+  position: relative;
+  flex: 1;
+  min-height: 6rem;
+  overflow: hidden;
+  background: var(--field);
+}
+
+/* Behind the text, on the line with a mistake. */
+.code-mark {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: var(--removed-bg);
+  border-left: 3px solid var(--removed-text);
+}
+
+#code-text {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  white-space: pre;
+  overflow: auto;
+  resize: none;
+}
+
+#code-text:focus-visible {
+  outline-offset: -2px;
+}
+
+.code-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+#code-status {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+#code-status.is-wrong {
+  color: var(--removed-text);
+}
+
+#code-edit {
+  margin-left: 0;
+}
+
 .code-line {
   display: block;
   padding: 0 1rem;
@@ -1461,23 +1908,36 @@ button.menu-item:hover {
 }
 
 /* Fewer words in the header before it needs a second line. */
-@media not all and (min-width: 52rem) {
+@media not all and (min-width: 56rem) {
   #document-name {
     width: 7rem;
   }
 
-  #document-size {
+  #document-size,
+  .canvas-background,
+  .zoom-value {
     display: none;
   }
 }
 
-@media (min-width: 56rem) {
+/* The name of the drawing is the title. */
+@media not all and (min-width: 48rem) {
+  .site-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 64rem) {
   .menu-note {
     display: none;
   }
 }
 
-@media not all and (min-width: 56rem) {
+@media not all and (min-width: 64rem) {
   .pill {
     display: none;
   }
@@ -1520,15 +1980,6 @@ button.menu-item:hover {
     flex: 1;
     flex-wrap: nowrap;
     min-width: 0;
-  }
-
-  /* The name of the drawing is the title. */
-  .site-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 
   .document {
@@ -1790,7 +2241,11 @@ button.menu-item:hover {
   .field textarea,
   .field select,
   .code-settings select,
-  .menu-item select {
+  .menu-item select,
+  .export-options select,
+  #library-name,
+  #library-search,
+  .library-rename {
     min-width: 3.25rem;
     min-height: 2.75rem;
     font-size: 1rem;
@@ -1798,6 +2253,33 @@ button.menu-item:hover {
 
   .paint input[type="color"] {
     height: 2.75rem;
+  }
+
+  #code-text {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .dialog,
+  #shortcuts-dialog {
+    width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .export-options > .segmented {
+    flex: 1 1 100%;
+  }
+
+  .shortcuts {
+    font-size: 0.8125rem;
+  }
+
+  .keys {
+    white-space: normal;
+  }
+
+  #code-status {
+    flex-basis: 8rem;
   }
 
   /* The choices are as wide as each other where their texts allow it. */
