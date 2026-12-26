@@ -90,6 +90,12 @@ const App = (() => {
     return { decimals: [0, 1, 2, 3].includes(decimals) ? decimals : 2, pretty: Settings.get('pretty', true) !== false };
   }
 
+  const DEFAULT_GRID = 20;
+  function gridOptions() {
+    const size = Settings.get('grid-size', DEFAULT_GRID);
+    return { isOn: Settings.get('grid', false) === true, size: size >= 0.1 && size <= 10_000 ? size : DEFAULT_GRID };
+  }
+
   const settingFields = [...document.querySelectorAll('[data-setting]')];
   function showSettings() {
     const options = codeOptions();
@@ -120,10 +126,54 @@ const App = (() => {
 
   const restored = restore();
   const editor = Editor.create({ ...restored, onChange: showChange });
-  const preview = Preview.create($('stage'), editor, { options: codeOptions, onZoom: showZoom, onProblem: Dom.announce });
-  const panel = ShapePanel.create($('shape-panel'), editor, { onExample: () => editor.replace(Example.create(), Example.NAME), onAct: act });
+  const preview = Preview.create($('stage'), editor, {
+    options: codeOptions,
+    grid: gridOptions,
+    onZoom: showZoom,
+    onMode: showTool,
+    onPath: (d, isSelecting) => panel.addPath(d, isSelecting),
+    onLeavePen: () => panel.stopDrawing(),
+    onProblem: Dom.announce,
+  });
+  editor.measureWith(preview.measureText);
+  const panel = ShapePanel.create($('shape-panel'), editor, {
+    onExample: () => editor.replace(Example.create(), Example.NAME),
+    onAct: act,
+    onType: chooseTool,
+    onFinish: () => preview.pen.finish(),
+    onPoints: (isOn) => preview.setMode(isOn ? 'points' : 'select'),
+    onPoint: (action) => preview.points.act(action),
+    onHandles: (key, isOn) => preview.setMode(isOn ? 'gradient' : 'select', isOn ? key : null),
+    measureText: preview.measureText,
+  });
+  const arrange = ArrangeBar.create(editor, { onAct: act });
+  $('menu-arrange').append(arrange.node);
   const shapes = ShapesRow.create($('chips'), $('chip-menu'), editor, { onAct: act });
   const code = CodePanel.create(editor, { options: codeOptions });
+
+  // The pen is in use while a new path is chosen in the panel.
+  function chooseTool() {
+    if (panel.isDrawing !== (preview.mode === 'pen')) preview.setMode(panel.isDrawing ? 'pen' : 'select');
+  }
+
+  function showTool() {
+    const { pen, points, mode, paint } = preview;
+    panel.showTool({ mode, paint, count: pen.count, isChosen: points.isChosen, isSmooth: points.isSmooth });
+    showHistory();
+  }
+
+  // The handles of a gradient are there while its fields are in use. The drawing
+  // has them, and zooming helps to reach them, so those don't count as leaving.
+  // Clicks count as well, as some browsers give a clicked button no focus. A press
+  // on a label or a gap gives it to the main part of the page, which says nothing:
+  // the click tells where it was.
+  function leaveGradient({ type, target }) {
+    if (type === 'focusin' && target === $('main')) return;
+    if (preview.mode !== 'gradient' || panel.isInField(preview.paint, target)) return;
+    if (target instanceof Element && target.closest('#stage, .zoom')) return;
+    preview.setMode('select');
+  }
+  for (const type of ['focusin', 'click']) document.addEventListener(type, leaveGradient);
 
   const short = (value) => String(Math.round(value * 100) / 100);
 
@@ -131,12 +181,16 @@ const App = (() => {
     if (what.doc) {
       preview.render();
       showCanvas();
-    } else if (what.selection) preview.renderOutline();
+    } else if (what.selection) preview.renderOverlay();
     if (what.doc || what.selection) {
       panel.render();
+      chooseTool();
+      showTool();
       shapes.render();
+      arrange.render();
       code.render();
       showList();
+      showGroup();
     }
     if (what.selection) {
       preview.reveal();
@@ -148,19 +202,30 @@ const App = (() => {
   }
 
   function announceSelection() {
-    const { element } = editor;
-    if (!element) {
-      Dom.announce('Nothing selected');
-      return;
-    }
-    const box = SvgGeom.bounds(element, { hidden: true, measureText: preview.measureText });
+    const { elements } = editor;
+    const box = editor.boxOf();
     const size = box ? `, ${Math.round(box.width)} by ${Math.round(box.height)}` : '';
-    Dom.announce(`${ShapeForm.labelOf(element)} selected${size}`);
+    Dom.announce(elements.length ? `${nameOf(elements)} selected${size}` : 'Nothing selected');
   }
 
+  const nameOf = (elements) => (elements.length === 1 ? ShapeForm.labelOf(elements[0]) : `${elements.length} shapes`);
+
+  // Says which group is being worked in.
+  function showGroup() {
+    const { context } = editor;
+    $('group-bar').hidden = context === null;
+    $('canvas-line').hidden = context !== null;
+    if (context !== null) $('group-text').textContent = `Inside “${ShapeForm.labelOf(SvgDoc.find(editor.doc, context))}”`;
+  }
+  $('group-leave').addEventListener('click', () => {
+    editor.leave();
+    $('stage').focus();
+  });
+
   function showHistory() {
-    for (const id of ['undo', 'redo']) if (document.activeElement === $(id) && !editor[id === 'undo' ? 'canUndo' : 'canRedo']) $('stage').focus();
-    $('undo').disabled = !editor.canUndo;
+    const canUndo = editor.canUndo || preview.pen.count > 0;
+    if ((document.activeElement === $('undo') && !canUndo) || (document.activeElement === $('redo') && !editor.canRedo)) $('stage').focus();
+    $('undo').disabled = !canUndo;
     $('redo').disabled = $('menu-redo').disabled = !editor.canRedo;
   }
 
@@ -175,13 +240,20 @@ const App = (() => {
   }
 
   function act(action, id) {
-    const label = ShapeForm.labelOf(editor.doc.children.find((element) => element.id === id));
-    const problem = editor.act(action, id);
+    if (id && !editor.ids.includes(id)) editor.select(id);
+    const { elements } = editor;
+    if (!elements.length) return;
+    const problem = editor.act(action);
     if (problem) notify(problem);
-    else if (action === 'delete') Dom.announce(`${label} deleted`);
+    else if (action === 'delete') Dom.announce(`${nameOf(elements)} deleted`);
+    else if (/^(align|distribute|flip)/.test(action)) Dom.announce(`${nameOf(elements)}: done`);
   }
 
-  $('undo').addEventListener('click', editor.undo);
+  // During a drag this cancels it, and while a path is drawn it takes back the
+  // last point.
+  const undo = () => preview.cancel() || preview.pen.undo() || editor.undo();
+
+  $('undo').addEventListener('click', undo);
   $('redo').addEventListener('click', editor.redo);
   $('menu-redo').addEventListener('click', () => {
     editor.redo();
@@ -195,15 +267,35 @@ const App = (() => {
 
   // ===== The canvas line and the zoom =====
 
+  const gridField = Field.create('gridSize', {
+    onInput(value) {
+      Settings.set('grid-size', value);
+      preview.renderGrid();
+    },
+    onEnd() {},
+  });
+  $('grid').addEventListener('click', () => {
+    Settings.set('grid', !gridOptions().isOn);
+    showGrid();
+  });
+  function showGrid() {
+    $('grid').setAttribute('aria-pressed', String(gridOptions().isOn));
+    gridField.show(gridOptions().size);
+    preview.renderGrid();
+  }
+
   const pageFields = Object.fromEntries(
     [['width', 'canvasWidth'], ['height', 'canvasHeight'], ['background', 'fill']].map(([key, field]) => {
-      const made = ShapePanel.createField(field, { onInput: (value) => editor.setPage(key, value), onEnd: () => editor.endStep() });
+      const made = Field.create(field, {
+        onInput: (value) => editor.setPage(key, value),
+        onEnd: () => editor.endStep(),
+        ...(key === 'background' && { paints: ['color', 'none'], label: 'Background' }),
+      });
       $('canvas-form').append(made.node);
       return [key, made];
     }),
   );
-  pageFields.background.node.querySelector('label').textContent = 'Background';
-  pageFields.background.node.querySelector('input[type="color"]').setAttribute('aria-label', 'Background color');
+  $('canvas-form').append(gridField.node);
 
   function showCanvas() {
     const { width, height, background } = editor.doc;
@@ -314,6 +406,7 @@ const App = (() => {
 
   function startNew() {
     openMenu(false);
+    preview.pen.drop();
     notify('');
     editor.replace(Editor.newPage());
     $('stage').focus();
@@ -356,6 +449,7 @@ const App = (() => {
 
   function useImported({ doc, name, summary }) {
     askToReplace(null);
+    preview.pen.drop();
     editor.replace(doc, name);
     const empty = doc.children.length ? '' : `“${name}” has no shapes to show. `;
     notify(`${empty}${summary}`.trim());
@@ -428,29 +522,37 @@ const App = (() => {
     const isInMenu = Boolean(target.closest?.('.menu'));
     const isOnShapes = target === document.body || target === $('main') || Boolean(target.closest?.('#stage, #chips'));
     const chip = target.closest?.('.chip');
-    const id = chip?.dataset.id ?? editor.selected;
+    const id = chip?.dataset.id ?? null; // Null is what is selected.
 
     if (event.ctrlKey || event.metaKey) {
       const letter = key.toLowerCase();
       if (letter === 'z' || (letter === 'y' && !shiftKey)) {
         event.preventDefault();
-        if (letter === 'y' || shiftKey) editor.redo();
-        else editor.undo();
+        if (letter === 'y' || shiftKey) preview.cancel() || editor.redo();
+        else undo();
         return;
       }
-      if (isInMenu || !id) return;
+      if (letter === 'a' && isOnShapes && !shiftKey) {
+        event.preventDefault();
+        editor.select(editor.siblings.filter(({ visible, locked }) => visible && !locked).map((element) => element.id));
+        return;
+      }
+      if (isInMenu || (!id && !editor.ids.length)) return;
       const order = { BracketRight: shiftKey ? 'front' : 'forward', BracketLeft: shiftKey ? 'bottom' : 'back' }[place] ?? { ']': 'forward', '[': 'back' }[key];
-      const action = letter === 'd' && !shiftKey ? 'duplicate' : order;
+      const action = letter === 'g' ? (shiftKey ? 'ungroup' : 'group') : letter === 'd' && !shiftKey ? 'duplicate' : order;
       if (!action) return;
       event.preventDefault();
       act(action, id);
       return;
     }
     if (!isOnShapes) return;
-    if ((key === 'Delete' || key === 'Backspace') && id) {
+    // The tool goes first, as Delete may be for a point. On the stage it had the
+    // key already.
+    if (!chip && !target.closest('#stage') && preview.key(event)) return;
+    if ((key === 'Delete' || key === 'Backspace') && (id || editor.ids.length)) {
       event.preventDefault();
       act('delete', id);
-    } else if (!chip) preview.nudge(event);
+    }
   });
 
   // ===== Start =====
@@ -466,5 +568,6 @@ const App = (() => {
   preview.render();
   panel.render();
   shapes.render();
+  showGrid();
   return {};
 })();

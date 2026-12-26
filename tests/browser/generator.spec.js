@@ -2,56 +2,20 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { test, expect } = require('@playwright/test');
+const { test, expect, parts, pick, CONTROL } = require('./parts.js');
 
-const CONTROL = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SKIPPING = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><script>x</script>
   <rect x="10" y="10" width="50" height="40" fill="teal"/><image href="https://evil.example/a.png" width="9" height="9"/></svg>`;
-
-// What the tests need of the page, by the names a person sees.
-function parts(page) {
-  const chips = page.locator('.chip-main');
-  return {
-    stage: page.getByRole('application', { name: 'Drawing' }),
-    drawing: (selector) => page.locator(`.drawing ${selector}`),
-    outline: page.locator('.overlay .corner'),
-    chips,
-    chip: (name) => page.getByRole('list').getByRole('button', { name, exact: true }),
-    field: (name) => page.locator('#shape-panel').getByLabel(name, { exact: true }).and(page.locator('input, select')),
-    button: (name) => page.getByRole('button', { name, exact: true }),
-    code: page.locator('#code'),
-    announced: page.locator('#announce'),
-    example: () => page.getByRole('button', { name: 'Try an example' }).click(),
-    // Where a point of a drawing in full size is on the screen.
-    async at(x, y) {
-      const box = await page.locator('.sheet').boundingBox();
-      const width = await page.evaluate(() => Number(document.querySelector('.drawing').getAttribute('viewBox').split(' ')[2]));
-      return [box.x + (x * box.width) / width, box.y + (y * box.width) / width];
-    },
-  };
-}
-
-// Every test also checks that nothing goes wrong and nothing is requested.
-test.beforeEach(async ({ page, baseURL }, info) => {
-  info.problems = [];
-  page.on('pageerror', (error) => info.problems.push(error.message));
-  page.on('console', (message) => message.type() === 'error' && info.problems.push(message.text()));
-  page.on('request', (request) => {
-    if (!request.url().startsWith(baseURL) && !request.url().startsWith('blob:')) info.problems.push(request.url());
-  });
-});
-test.afterEach(({}, info) => {
-  expect(info.problems).toEqual([]);
-});
 
 test('adds every kind of shape, edits it live and undoes it', async ({ page }) => {
   await page.goto('');
   const { drawing, chips, field, button, code, announced } = parts(page);
   const types = [
+    // Paths are drawn, in the tests of the tools.
     ['Rectangle', 'rect'], ['Circle', 'circle'], ['Ellipse', 'ellipse'], ['Line', 'line'], ['Polygon', 'polygon'], ['Star', 'polygon'], ['Text', 'text'],
   ];
   for (const [index, [label, tag]] of types.entries()) {
-    await page.getByRole('radio', { name: label }).check({ force: true });
+    await pick(page.getByRole('radio', { name: label }));
     await button(`Add ${label.toLowerCase()}`).click();
     await expect(chips).toHaveCount(index + 1);
     await expect(chips.last()).toHaveText(label);
@@ -98,7 +62,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
   await test.step('a stroke shows its other fields', async () => {
     const stroke = page.getByRole('group', { name: 'Stroke' });
     await expect(field('Stroke width')).toBeHidden();
-    await stroke.getByLabel('None').uncheck();
+    await pick(stroke.getByRole('radio', { name: 'Color' }));
     await stroke.getByText('More').click();
     await field('Dashes').fill('6 4');
     await field('Line ends').selectOption('Round');
@@ -109,6 +73,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
   await test.step('the canvas line changes the page', async () => {
     await page.getByRole('button', { name: /^Canvas 480 × 360 · background transparent/ }).click();
     await page.getByLabel('Canvas width').fill('600');
+    await pick(page.locator('#canvas-form').getByRole('radio', { name: 'Color' }));
     await page.getByLabel('Background', { exact: true }).fill('white');
     await expect(page.getByRole('button', { name: /^Canvas 600 × 360 · background #ffffff/ })).toBeVisible();
     await expect(page.locator('.drawing')).toHaveAttribute('viewBox', '0 0 600 360');
@@ -127,7 +92,7 @@ test('selects and moves shapes with the pointer and the keyboard', async ({ page
   await test.step('a click selects, and beside the shapes deselects', async () => {
     await press(240, 140);
     await expect(announced).toHaveText('Star selected, 118 by 112');
-    await expect(outline).toHaveCount(4);
+    await expect(outline).toHaveCount(9);
     await expect(chip('Star')).toHaveAttribute('aria-pressed', 'true');
     await press(5, 5);
     await expect(outline).toHaveCount(0);
@@ -152,8 +117,10 @@ test('selects and moves shapes with the pointer and the keyboard', async ({ page
     await page.keyboard.up('Shift');
     await expect(ribbon).toHaveAttribute('x', '120');
     await expect(ribbon).toHaveAttribute('y', '180');
+    await page.keyboard.down('Control'); // Without snapping.
     await drag([140, 200], [100, 100]);
     await expect(ribbon).toHaveAttribute('y', '80');
+    await page.keyboard.up('Control');
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expect(ribbon).toHaveAttribute('x', '120');
@@ -380,19 +347,28 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
-  test('has tabs, large targets and no sideways scrolling', async ({ page }) => {
+  for (const width of [360, 320]) test(`has tabs, large targets and no sideways scrolling at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
     await page.goto('');
-    const { chips, stage, outline, field, button, code, at, drawing, example } = parts(page);
+    const { chips, stage, outline, field, button, code, at, drawing, example, choose } = parts(page);
     const tab = (name) => page.getByRole('navigation', { name: 'Panels' }).getByRole('button', { name }).tap();
+    // Also with letters that take hardly any room, as a control must not owe its
+    // size to a wide font.
     const checkSizes = async () => {
       const found = await page.evaluate(() => {
         const small = [];
-        for (const node of document.querySelectorAll('button, select, summary, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
-          if (!node.checkVisibility()) continue;
-          const { width, height } = node.getBoundingClientRect();
-          const isField = node.matches('input, select');
-          if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+        const narrow = new CSSStyleSheet();
+        narrow.replaceSync('* { letter-spacing: -0.45em !important; }');
+        for (const sheets of [[], [narrow]]) {
+          document.adoptedStyleSheets = sheets;
+          for (const node of document.querySelectorAll('button, select, summary, textarea, input:not([type="file"], [type="radio"], [type="checkbox"]), .segmented span, .check')) {
+            if (!node.checkVisibility()) continue;
+            const { width, height } = node.getBoundingClientRect();
+            const isField = node.matches('input, select, textarea');
+            if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+          }
         }
+        document.adoptedStyleSheets = [];
         const { scrollWidth, clientWidth } = document.documentElement;
         return { small, sideways: scrollWidth > clientWidth };
       });
@@ -405,10 +381,15 @@ test.describe('on a phone', () => {
     await expect(code).toBeHidden();
 
     await page.touchscreen.tap(...(await at(240, 140)));
-    await expect(outline).toHaveCount(4);
+    await expect(outline).toHaveCount(9);
     await field('Points').fill('6');
     await expect(drawing('polygon')).toHaveAttribute('points', /^(\S+ ){11}\S+$/);
+    await choose('Fill', 'Gradient');
+    await choose('Stroke', 'Gradient');
+    for (const name of ['More', 'Arrange']) await page.locator('#shape-panel summary', { hasText: name }).tap();
+    await page.getByRole('button', { name: /^Canvas 480/ }).tap();
     await checkSizes();
+    await page.getByRole('button', { name: /^Canvas 480/ }).tap();
     await button('Done').tap();
     await expect(button('Add rectangle')).toBeInViewport();
 
@@ -430,15 +411,15 @@ test.describe('on a phone', () => {
     await expect(page.getByText('Your drawings stay on this device.')).toBeVisible();
     await expect(page.getByText('Stays on this device', { exact: true })).toBeHidden();
     await expect(button('Redo')).toBeDisabled();
-    await page.setViewportSize({ width: 320, height: 640 });
-    await checkSizes();
   });
+
   test('fingers select, drag, open menus and zoom', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium can be sent touches of several fingers.');
     await page.goto('');
-    const { chips, stage, outline, button, at, drawing, example } = parts(page);
+    const { chips, stage, outline, button, at, drawing, example, handle } = parts(page);
     await example();
     const ribbon = drawing('rect');
+    const place = async () => Number(await ribbon.getAttribute('x'));
     const width = async () => (await page.locator('.sheet').boundingBox()).width;
     const devtools = await context.newCDPSession(page);
     const touch = (type, ...points) =>
@@ -455,14 +436,29 @@ test.describe('on a phone', () => {
       await drag();
       await expect(outline).toHaveCount(0);
       await page.touchscreen.tap(x, y);
-      await expect(outline).toHaveCount(4);
+      await expect(outline).toHaveCount(9);
       await expect(ribbon).toHaveAttribute('x', '70');
       await drag();
-      await expect(ribbon).toHaveAttribute('x', '100');
+      await expect.poll(place).toBeGreaterThan(90);
+    });
+
+    await test.step('a finger near a handle resizes', async () => {
+      const [fromX, fromY] = await handle('se');
+      const before = await place();
+      await touch('touchStart', [fromX + 9, fromY + 9]);
+      for (const by of [10, 20, 30]) await touch('touchMove', [fromX + 9, fromY + 9 + by * scale]);
+      await expect(page.locator('.drag-label')).toHaveText(/^\d+(\.\d+)? × \d+(\.\d+)?$/);
+      await touch('touchEnd');
+      await expect(page.locator('.drag-label')).toBeHidden();
+      await expect.poll(async () => Number(await ribbon.getAttribute('height'))).toBeGreaterThan(76);
+      expect(await place()).toBe(before);
+      await button('Undo').tap();
+      await expect(ribbon).toHaveAttribute('height', '56');
     });
 
     await test.step('two fingers zoom, and move no shape', async () => {
       const before = await width();
+      const wasAt = await place();
       const { x: left, y: top, width: w, height: h } = await stage.boundingBox();
       const [cx, cy] = [left + w / 2, top + h / 2];
       await touch('touchStart', [cx - 40, cy]);
@@ -470,7 +466,7 @@ test.describe('on a phone', () => {
       for (const by of [50, 60, 70, 80]) await touch('touchMove', [cx - by, cy], [cx + by, cy]);
       await touch('touchEnd');
       await expect.poll(async () => (await width()) / before).toBeCloseTo(2, 1);
-      await expect(ribbon).toHaveAttribute('x', '100');
+      expect(await place()).toBe(wasAt);
     });
 
     await test.step('a long press on a chip opens its menu, which stays', async () => {

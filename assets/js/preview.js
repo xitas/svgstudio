@@ -1,26 +1,43 @@
 'use strict';
 
-// The drawing on its page, with the outline of the selected shape. It is built
-// from the tags that SvgWrite makes, one node after the other, so it looks like
-// the file. The pointer and the keyboard select and move shapes here.
+// The drawing on its page. It is built from the tags that SvgWrite makes, one
+// node after the other, so it looks like the file. The view and its zoom are
+// here; what the pointer and the keyboard do is up to the tool in use:
+//
+//   select    selecting, moving, resizing and turning shapes
+//   pen       drawing a new path
+//   points    changing the points of a path
+//   gradient  moving the ends of a gradient, and the rest like select
+//
+// A tool has nodes() for the overlay, press(point) for a pointer that goes down,
+// key(event, isOnStage), which returns whether it used the key, and cursor(point).
+// A press gives { begin, tap, double, cancel }, all optional. begin() is called
+// when the pointer starts to move and returns { move(point), end(), cancel() }.
 const Preview = (() => {
   const DRAG_START = 4; // Pixels before a press becomes a drag.
-  const CORNER = 7;
+  const DOUBLE_MS = 400;
+  const SNAP = 6; // Pixels.
+  const LEAST_GRID = 6; // Pixels between the lines that are shown.
   const TOLERANCE = { mouse: 3, pen: 5, touch: 10 };
+  const REACH = { mouse: 8, pen: 12, touch: 22 }; // Around a handle.
 
-  // options() returns those for SvgWrite. onZoom(zoom, choice) hears about
-  // every change, where the choice is 'fit', '1', '2' or null.
-  function create(stage, editor, { options, onZoom, onProblem }) {
+  // options() returns those for SvgWrite, and grid() { isOn, size }. onZoom(zoom,
+  // choice) hears about every change, where the choice is 'fit', '1', '2' or null.
+  // onMode() hears when the tool, or what it says about itself, changes.
+  function create(stage, editor, { options, grid, onZoom, onMode, onPath, onLeavePen, onProblem }) {
     const drawing = Dom.svg('svg', { class: 'drawing', 'aria-hidden': 'true', focusable: 'false' });
     const overlay = Dom.svg('svg', { class: 'overlay', 'aria-hidden': 'true', focusable: 'false' });
-    const sheet = Dom.make('div', { class: 'sheet' }, drawing, overlay);
+    const gridLines = Dom.make('div', { class: 'grid-lines', hidden: true });
+    const sheet = Dom.make('div', { class: 'sheet' }, drawing, gridLines, overlay);
+    const label = Dom.make('div', { class: 'drag-label mono', 'aria-hidden': 'true', hidden: true });
     stage.append(sheet);
+    stage.after(label);
 
     const nodes = new WeakMap(); // By tag. The tags of unchanged shapes stay the same.
     const texts = new Map(); // The nodes of texts by id, to measure them.
     let zoom = 1;
     let choice = 'fit';
-    let isLeaving = false; // Escape was pressed, so Tab leaves the preview.
+    let guides = [];
 
     // ===== Drawing =====
 
@@ -46,7 +63,6 @@ const Preview = (() => {
       return { x, y, width, height };
     }
 
-    const measured = { measureText };
     const matrix = () => Moves.viewMatrix(editor.doc, zoom);
 
     function render() {
@@ -65,27 +81,114 @@ const Preview = (() => {
       }
       sheet.style.width = `${width * zoom}px`;
       sheet.style.height = `${height * zoom}px`;
-      renderOutline();
+      renderGrid();
+      renderOverlay();
       onZoom(zoom, choice);
     }
 
-    function renderOutline() {
+    // Shows every fifth line, or fewer, where they would be too close.
+    function renderGrid() {
+      const { isOn, size } = grid();
+      gridLines.hidden = !isOn;
+      if (!isOn) return;
+      const [scale, , , , x, y] = matrix();
+      let spacing = size * scale;
+      while (spacing < LEAST_GRID) spacing *= 5;
+      gridLines.style.backgroundSize = `${spacing}px ${spacing}px`;
+      gridLines.style.backgroundPosition = `${x % spacing}px ${y % spacing}px`;
+    }
+
+    // ===== What the tools share =====
+
+    const view = {
+      stage,
+      matrix,
+      measured: { measureText },
+      announce: Dom.announce,
+      toOverlay({ x, y }) {
+        const { left, top } = sheet.getBoundingClientRect();
+        return [x - left, y - top];
+      },
+      toDrawing: (point) => SvgGeom.apply(SvgGeom.invert(matrix()), ...view.toOverlay(point)),
+      tolerance: ({ type }) => (TOLERANCE[type] ?? TOLERANCE.mouse) / matrix()[0],
+      reach: ({ type }) => REACH[type] ?? REACH.mouse,
+      canScroll: () => stage.scrollWidth > stage.clientWidth || stage.scrollHeight > stage.clientHeight,
+      // The ids that lead to the shape at a point, or null.
+      pathAt: (point) => SvgGeom.pick(editor.doc.children, ...view.toDrawing(point), { tolerance: view.tolerance(point), measureText }),
+      update: renderOverlay,
+      changed: () => onMode(),
+
+      // Snaps boxes in the drawing to the page and to the other shapes here,
+      // which are found once. Returns a function for Arrange.snap() that shows
+      // the guides and returns how far to move.
+      snapper(except = editor.ids) {
+        const left = new Set(except);
+        const boxes = editor.siblings.filter(({ id, visible }) => visible && !left.has(id)).map((one) => editor.boxOf([one]));
+        const lines = Arrange.linesOf([...boxes.filter(Boolean), editor.doc.viewBox]);
+        return (box, more = {}) => {
+          const { isOn, size } = grid();
+          const found = Arrange.snap(box, { lines, tolerance: SNAP / matrix()[0], grid: isOn ? size : 0, ...more });
+          ({ guides } = found);
+          return [found.dx, found.dy];
+        };
+      },
+      clearGuides() {
+        guides = [];
+      },
+      // Says something next to the pointer, or above a finger.
+      showLabel(text, { x, y, type }) {
+        label.textContent = text;
+        label.hidden = false;
+        const [dx, dy] = type === 'touch' ? [-label.offsetWidth / 2, -72] : [18, 18];
+        label.style.left = `${Math.max(4, Math.min(window.innerWidth - label.offsetWidth - 4, x + dx))}px`;
+        label.style.top = `${Math.max(4, Math.min(window.innerHeight - label.offsetHeight - 4, y + dy))}px`;
+      },
+    };
+
+    // ===== The tools =====
+
+    const select = SelectTool.create(view, editor, { onProblem, onPoints: () => setMode('points') });
+    const tools = {
+      select,
+      pen: PathTool.pen(view, editor, { onPath, onLeave: onLeavePen, onProblem }),
+      points: PathTool.points(view, editor, { onLeave: () => setMode('select') }),
+      gradient: GradientTool.create(view, editor, select, { paint: () => paint, onLeave: () => setMode('select') }),
+    };
+    let mode = 'select';
+    let paint = null; // 'fill' or 'stroke' of the gradient tool.
+    let target = null; // The id of the shape for the points or the gradient.
+
+    // Which tool the drawing and the selection allow.
+    function checkMode() {
       const { element } = editor;
-      const box = element && SvgGeom.localBounds(element, { hidden: true, ...measured });
-      if (!box) {
-        overlay.replaceChildren();
-        return;
-      }
-      const m = SvgGeom.multiply(matrix(), SvgGeom.matrixOf(element));
-      const { x, y, width, height } = box;
-      const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]].map(([px, py]) => SvgGeom.apply(m, px, py));
-      const points = corners.map((point) => point.join(',')).join(' ');
-      const isDashed = !element.visible || element.locked;
-      overlay.replaceChildren(
-        Dom.svg('polygon', { points, class: 'outline-edge' }),
-        Dom.svg('polygon', { points, class: isDashed ? 'outline outline-dashed' : 'outline' }),
-        ...corners.map(([px, py]) => Dom.svg('rect', { x: px - CORNER / 2, y: py - CORNER / 2, width: CORNER, height: CORNER, class: 'corner' })),
-      );
+      const isRight =
+        mode === 'points' ? element?.id === target && element.type === 'path' && !element.locked
+        : mode === 'gradient' ? element?.id === target && Boolean(element[paint]?.gradient) && !element.locked
+        : true;
+      if (!isRight) setMode('select');
+    }
+
+    function setMode(next, key = null) {
+      if (next === mode && key === paint) return;
+      cancelPress();
+      const before = tools[mode];
+      [mode, paint, target] = [next, key, editor.element?.id ?? null];
+      before.leave?.();
+      tools[mode].enter?.();
+      stage.style.cursor = '';
+      renderOverlay();
+      onMode();
+    }
+
+    function renderOverlay() {
+      checkMode();
+      overlay.replaceChildren(...guides.flatMap(guideNodes), ...tools[mode].nodes());
+    }
+
+    function guideNodes({ axis, at, from, to }) {
+      const ends = axis === 'x' ? [[at, from], [at, to]] : [[from, at], [to, at]];
+      const [[x1, y1], [x2, y2]] = ends.map((end) => SvgGeom.apply(matrix(), ...end));
+      return ['outline-edge', 'outline guide'].map((name) => Dom.svg('line', { x1, y1, x2, y2, class: name }));
     }
 
     // ===== Zoom =====
@@ -123,63 +226,65 @@ const Preview = (() => {
       { passive: false },
     );
     new ResizeObserver(() => choice === 'fit' && layOut()).observe(stage);
-    document.fonts?.addEventListener?.('loadingdone', renderOutline);
+    document.fonts?.addEventListener?.('loadingdone', renderOverlay);
 
-    // ===== Pointers: one selects and drags, two zoom =====
+    // ===== Pointers: one is for the tool, two zoom =====
 
     const pointers = new Map(); // Where each is now.
-    let press = null; // { x, y, last, isOnSelected, drag, isMoving, scale }
-    let pinch = null; // { distance, zoom }
+    let press = null; // { id, start, last, gesture, drag, isMoving }
+    let pinch = null; // { x, y, distance, zoom }
+    let lastTap = null; // { x, y, time }
 
-    function shapeAt({ clientX, clientY, pointerType }) {
-      const { left, top } = sheet.getBoundingClientRect();
-      const inverse = SvgGeom.invert(matrix());
-      const [x, y] = SvgGeom.apply(inverse, clientX - left, clientY - top);
-      const tolerance = (TOLERANCE[pointerType] ?? TOLERANCE.mouse) * inverse[0];
-      const { element } = editor;
-      const isOnSelected = Boolean(element?.visible && !element.locked && SvgGeom.hit(element, x, y, { tolerance, ...measured }));
-      return { top: SvgGeom.pick(editor.doc.children, x, y, { tolerance, ...measured })?.[0] ?? null, isOnSelected };
-    }
+    const pointOf = ({ clientX: x, clientY: y, pointerType, shiftKey, altKey, ctrlKey }) => ({ x, y, type: pointerType || 'mouse', shiftKey, altKey, ctrlKey });
 
     const middle = () => {
       const [a, b] = [...pointers.values()];
       return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
     };
 
-    function cancelPress() {
-      press?.drag?.cancel();
+    function endPress() {
       press = null;
+      guides = [];
+      label.hidden = true;
       stage.classList.remove('is-dragging');
     }
 
-    stage.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || isOnScrollbar(event)) return;
-      const at = { x: event.clientX, y: event.clientY };
-      pointers.set(event.pointerId, at);
-      stage.setPointerCapture(event.pointerId);
-      isLeaving = false;
-      if (pointers.size === 2) {
-        cancelPress();
-        const { x, y, distance } = middle();
-        pinch = { x, y, distance, zoom };
-      } else if (pointers.size === 1) {
-        const { top, isOnSelected } = shapeAt(event);
-        // A mouse can press and drag at once. A finger scrolls until the shape
-        // is selected.
-        const isMouse = event.pointerType === 'mouse';
-        if (isMouse && !isOnSelected) editor.select(top);
-        press = { ...at, id: event.pointerId, last: at, top, canDrag: isOnSelected || (isMouse && top !== null), isMoving: false, drag: null };
-      }
-    });
+    // Returns whether there was something to cancel.
+    function cancelPress() {
+      if (!press) return false;
+      const { drag, gesture } = press;
+      endPress();
+      if (drag) drag.cancel();
+      else gesture.cancel?.();
+      renderOverlay();
+      return true;
+    }
 
     function isOnScrollbar({ clientX, clientY }) {
       const { left, top } = stage.getBoundingClientRect();
       return clientX - left - stage.clientLeft >= stage.clientWidth || clientY - top - stage.clientTop >= stage.clientHeight;
     }
 
+    stage.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || isOnScrollbar(event)) return;
+      const start = pointOf(event);
+      pointers.set(event.pointerId, start);
+      stage.setPointerCapture(event.pointerId);
+      if (pointers.size === 2) {
+        cancelPress();
+        pinch = { ...middle(), zoom };
+      } else if (pointers.size === 1) {
+        press = { id: event.pointerId, start, last: start, gesture: {}, drag: null, isMoving: false };
+        press.gesture = tools[mode].press(start) ?? {};
+      }
+    });
+
     stage.addEventListener('pointermove', (event) => {
-      if (!pointers.has(event.pointerId)) return;
-      const at = { x: event.clientX, y: event.clientY };
+      const at = pointOf(event);
+      if (!pointers.has(event.pointerId)) {
+        if (at.type === 'mouse' && !pointers.size) stage.style.cursor = tools[mode].cursor?.(at) ?? '';
+        return;
+      }
       pointers.set(event.pointerId, at);
       if (pinch && pointers.size === 2) {
         const { x, y, distance } = middle();
@@ -189,20 +294,26 @@ const Preview = (() => {
         zoomAt(Moves.clampZoom((pinch.zoom * distance) / pinch.distance), x, y);
         return;
       }
-      if (!press || press.id !== event.pointerId) return;
+      if (press?.id !== event.pointerId) return;
+      const { start, last } = press;
       if (!press.isMoving) {
-        if (Math.hypot(at.x - press.x, at.y - press.y) < DRAG_START) return;
+        if (Math.hypot(at.x - start.x, at.y - start.y) < DRAG_START) return;
         press.isMoving = true;
-        if (press.canDrag) press.drag = editor.drag();
-        if (press.drag) stage.classList.add('is-dragging');
-      }
-      if (press.drag) press.drag.to(...Moves.dragDistance(at.x - press.x, at.y - press.y, matrix()[0], event.shiftKey));
-      else if (event.pointerType !== 'mouse') {
-        stage.scrollLeft -= at.x - press.last.x;
-        stage.scrollTop -= at.y - press.last.y;
+        press.drag = press.gesture.begin?.() ?? null;
       }
       press.last = at;
+      if (press.drag) follow();
+      else if (at.type !== 'mouse') {
+        stage.scrollLeft -= at.x - last.x;
+        stage.scrollTop -= at.y - last.y;
+      }
     });
+
+    function follow() {
+      guides = [];
+      press.drag.move(press.last);
+      renderOverlay();
+    }
 
     function release(event) {
       if (!pointers.delete(event.pointerId)) return;
@@ -216,60 +327,75 @@ const Preview = (() => {
         cancelPress();
         return;
       }
-      press.drag?.end();
-      const { isMoving, top } = press;
-      press = null;
-      stage.classList.remove('is-dragging');
-      if (!isMoving) editor.select(top);
+      const { drag, isMoving, gesture, start } = press;
+      endPress();
+      if (drag) drag.end();
+      else if (!isMoving) {
+        const isDouble = lastTap !== null && event.timeStamp - lastTap.time < DOUBLE_MS && Math.hypot(start.x - lastTap.x, start.y - lastTap.y) < REACH.touch;
+        lastTap = isDouble ? null : { x: start.x, y: start.y, time: event.timeStamp };
+        if (isDouble && gesture.double) gesture.double(start);
+        else gesture.tap?.(start);
+      }
+      renderOverlay();
     }
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(type, release);
 
+    // The keys that change a drag count at once, also while the pointer rests.
+    for (const type of ['keydown', 'keyup']) {
+      window.addEventListener(type, (event) => {
+        if (!press?.drag || !['Shift', 'Alt', 'Control'].includes(event.key)) return;
+        event.preventDefault(); // Alt alone would open the menu of the browser.
+        const { shiftKey, altKey, ctrlKey } = event;
+        Object.assign(press.last, { shiftKey, altKey, ctrlKey });
+        follow();
+      });
+    }
+
     // ===== Keyboard =====
 
-    const reachable = () => editor.doc.children.filter(({ visible, locked }) => visible && !locked).map(({ id }) => id);
-
-    stage.addEventListener('focusout', () => (isLeaving = false));
-    stage.addEventListener('keydown', (event) => {
-      const { key, shiftKey } = event;
-      if (key === 'Escape') {
-        if (press?.drag) cancelPress();
-        else {
-          editor.select(null);
-          isLeaving = true;
-        }
-        return;
-      }
-      if (key === 'Tab' && !isLeaving && !event.ctrlKey && !event.altKey) {
-        const ids = reachable();
-        const now = ids.indexOf(editor.selected);
-        const next = now < 0 ? (shiftKey ? -1 : 0) : now + (shiftKey ? -1 : 1);
-        if (!ids[next]) return; // At the end, Tab goes on in the page.
-        event.preventDefault();
-        editor.select(ids[next]);
-      }
-    });
-
-    // Called for arrow keys, also when nothing has the focus.
-    function nudge(event) {
-      const by = Moves.nudge(event.key, event.shiftKey);
-      if (!by || !editor.element || event.ctrlKey || event.metaKey || event.altKey) return false;
-      event.preventDefault();
-      if (press?.drag) return true;
-      if (editor.element.locked) onProblem('Unlock it first');
-      else editor.nudge(...by);
-      return true;
+    // Also called for keys when nothing has the focus. Returns whether the key
+    // was used.
+    function key(event, isOnStage = false) {
+      let isUsed = true;
+      if (press?.drag) {
+        if (event.key === 'Escape') cancelPress();
+        else isUsed = /^(Arrow|Tab|Delete|Backspace|Enter)/.test(event.key);
+      } else isUsed = tools[mode].key(event, isOnStage);
+      if (isUsed) event.preventDefault();
+      return isUsed;
     }
+    stage.addEventListener('focusout', () => select.stay());
+    stage.addEventListener('pointerdown', () => select.stay());
+    stage.addEventListener('keydown', (event) => key(event, true));
 
     // Scrolls the selected shape into view when zoomed in.
     function reveal() {
-      const corner = overlay.querySelector('.outline');
-      if (!corner || press) return;
-      const [box, view] = [corner.getBoundingClientRect(), stage.getBoundingClientRect()];
-      if (box.right < view.left || box.left > view.right) stage.scrollLeft += (box.left + box.right - view.left - view.right) / 2;
-      if (box.bottom < view.top || box.top > view.bottom) stage.scrollTop += (box.top + box.bottom - view.top - view.bottom) / 2;
+      const box = overlay.querySelector('.outline')?.getBoundingClientRect();
+      if (!box || press) return;
+      const at = stage.getBoundingClientRect();
+      if (box.right < at.left || box.left > at.right) stage.scrollLeft += (box.left + box.right - at.left - at.right) / 2;
+      if (box.bottom < at.top || box.top > at.bottom) stage.scrollTop += (box.top + box.bottom - at.top - at.bottom) / 2;
     }
 
-    return { render, renderOutline, choose, nudge, reveal, measureText };
+    return {
+      render,
+      renderOverlay,
+      renderGrid,
+      choose,
+      key,
+      reveal,
+      measureText,
+      setMode,
+      cancel: cancelPress,
+      get mode() {
+        return mode;
+      },
+      get paint() {
+        return paint;
+      },
+      pen: tools.pen,
+      points: tools.points,
+    };
   }
 
   return { create };

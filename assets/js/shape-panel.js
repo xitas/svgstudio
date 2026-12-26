@@ -1,154 +1,30 @@
 'use strict';
 
 // The left column: the fields of a new shape, or of the selected one, which
-// they change while typing.
+// they change while typing. For several shapes, what lines them up.
 const ShapePanel = (() => {
-  const { FIELDS, LABELS } = ShapeForm;
+  const { LABELS } = ShapeForm;
   const { make, button } = Dom;
-
-  const CHOICES = {
-    linecap: { butt: 'Flat', round: 'Round', square: 'Square' },
-    linejoin: { miter: 'Sharp', round: 'Round', bevel: 'Cut off' },
-    fontWeight: { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 900: 'Black' },
-  };
+  const TYPES = [...ShapeForm.TYPES, 'path'];
   const MORE = ['dasharray', 'linecap', 'linejoin'];
-  const WIDE = new Set(['content', 'fontFamily']);
-  const SHORT = { fillOpacity: 'Opacity %', strokeOpacity: 'Opacity %' }; // Next to the color.
-  const HINTS = { dasharray: 'e.g. 6 4' };
 
-  let made = 0; // Makes ids.
-
-  // One field with its label and its problem. onInput(value, opacity) gets every
-  // valid value, onEnd() is called when the person is done with it.
-  function createField(key, { onInput, onEnd }) {
-    const { label, kind = 'number', min } = FIELDS[key];
-    const id = `field-${++made}`;
-    const problem = make('p', { class: 'field-problem', id: `${id}-problem`, hidden: true });
-    const choices = CHOICES[key];
-    const isPaint = kind === 'paint';
-    let shown; // The value that the field shows.
-    let last = '#000000'; // The color to go back to after None.
-
-    const common = { id, 'aria-describedby': problem.id, 'data-field': key };
-    let input;
-    if (choices) input = make('select', common, ...Object.entries(choices).map(([value, text]) => make('option', { value }, text)));
-    else {
-      input = make('input', {
-        ...common,
-        type: 'text',
-        // Phones show digits only, which have no minus sign on some.
-        inputmode: kind === 'number' && min >= 0 ? 'decimal' : false,
-        placeholder: HINTS[key] ?? false,
-        spellcheck: 'false',
-        autocomplete: 'off',
-        autocapitalize: 'off',
-      });
-    }
-
-    function setProblem(text) {
-      problem.textContent = text;
-      problem.hidden = !text;
-      input.setAttribute('aria-invalid', String(Boolean(text)));
-    }
-
-    // Returns whether what is typed can be used.
-    function take() {
-      const { value, opacity, problem: found = '' } = ShapeForm.parse(key, input.value);
-      setProblem(found);
-      if (found) return false;
-      shown = value;
-      if (isPaint) showPaint(value);
-      onInput(value, opacity);
-      return true;
-    }
-
-    input.addEventListener(choices ? 'change' : 'input', take);
-    input.addEventListener('change', () => onEnd());
-    if (kind === 'number' && !choices) {
-      input.addEventListener('keydown', (event) => {
-        const direction = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-        const number = Number(input.value);
-        if (!direction || !input.value.trim() || Number.isNaN(number)) return;
-        event.preventDefault();
-        const { max } = FIELDS[key];
-        const next = Math.min(max, Math.max(min, number + direction * (event.shiftKey ? 10 : 1)));
-        input.value = String(Moves.tidy(next));
-        take();
-      });
-    }
-
-    // A color has a picker and a check box for None as well.
-    let picker;
-    let none;
-    function showPaint(value) {
-      const isColor = typeof value === 'string' && value !== 'none';
-      if (isColor) last = value;
-      picker.value = last;
-      none.checked = value === 'none';
-      picker.closest('.paint').classList.toggle('paint-none', value === 'none');
-      input.placeholder = value.gradient ? 'Gradient' : 'None';
-    }
-    const use = (value) => {
-      input.value = value;
-      take();
-    };
-    let node;
-    if (isPaint) {
-      picker = make('input', { type: 'color', 'aria-label': `${label} color`, 'data-field': `${key}Picker` });
-      none = make('input', { type: 'checkbox', 'data-field': `${key}None` });
-      picker.addEventListener('input', () => use(picker.value));
-      picker.addEventListener('change', () => onEnd());
-      none.addEventListener('change', () => {
-        use(none.checked ? 'none' : last);
-        if (none.checked) input.value = '';
-        onEnd();
-      });
-      node = make(
-        'div',
-        { class: 'field paint' },
-        make('div', { class: 'paint-head' }, make('label', { for: id }, label), make('label', { class: 'check' }, none, 'None')),
-        make('div', { class: 'paint-row' }, picker, input),
-        problem,
-      );
-    } else {
-      node = make('div', { class: WIDE.has(key) ? 'field field-wide' : 'field' }, make('label', { for: id }, SHORT[key] ?? label), input, problem);
-      if (SHORT[key]) input.setAttribute('aria-label', label);
-    }
-
-    function show(value) {
-      shown = value;
-      const text = isPaint && (value === 'none' || value.gradient) ? '' : ShapeForm.format(key, value);
-      if (choices && !choices[text]) {
-        // A weight from a file can be any number.
-        if (![...input.options].some((option) => option.value === text)) input.append(make('option', { value: text }, text));
-      }
-      input.value = text;
-      if (isPaint) showPaint(value);
-      setProblem('');
-    }
-
-    // Leaving a field shows its value again, without what couldn't be used.
-    input.addEventListener('blur', () => show(shown));
-    return {
-      node,
-      input,
-      show,
-      get value() {
-        return shown;
-      },
-      get hasProblem() {
-        return !problem.hidden;
-      },
-    };
-  }
-
-  function create(panel, editor, { onExample, onAct }) {
+  // What the page tells the panel to do goes through `hooks`:
+  //   onExample(), onAct(action, id)
+  //   onType()            another kind of new shape was chosen
+  //   onFinish()          the path that is being drawn is done
+  //   onPoints(isOn)      the points of a path are shown or not
+  //   onPoint(action)     'smooth' or 'remove' for the point in use
+  //   onHandles(key, isOn) the handles of a gradient are shown or not
+  function create(panel, editor, hooks) {
     let signature = null; // Of the fields that are there.
     let fields = new Map();
     let isTakingInput = false; // The change comes from a field, which keeps its text.
     let type = 'rect';
     let isMoreOpen = false;
+    let isArrangeOpen = false;
     let isNew = false; // The fields are others than when last seen.
+    let tool = { mode: 'select' }; // See showTool().
+    let pathTools = null;
     const typed = {}; // What was typed for new shapes: by type, and the look for all.
     const look = {};
 
@@ -162,11 +38,15 @@ const ShapePanel = (() => {
     const title = make('h2', { id: 'shape-title' });
     const body = make('div', { class: 'panel-body' });
     const foot = make('div', { class: 'column-foot' });
+    const arrange = ArrangeBar.create(editor, { onAct: hooks.onAct });
     panel.append(make('div', { class: 'column-head' }, title), body, foot);
+
+    // The button that a person needs next. A path has none before it is drawn.
+    const mainButton = () => foot.querySelector('.primary:enabled') ?? panel.querySelector('[name="shape-type"]:checked');
 
     function build(names, handlers) {
       const add = (key) => {
-        const field = createField(key, handlers(key));
+        const field = Field.create(key, handlers(key));
         fields.set(key, field);
         return field.node;
       };
@@ -190,18 +70,30 @@ const ShapePanel = (() => {
 
     // ===== Adding =====
 
+    // Why a shape can't be added, which is also shown, or an empty text.
+    function addShape(one, values, options) {
+      const problem = panel.querySelector('#add-problem');
+      const text = ShapeForm.problemWith(one, values) || editor.add(one, values, options);
+      if (problem) {
+        problem.textContent = text;
+        problem.hidden = !text;
+      }
+      return text;
+    }
+
     function buildAdd() {
       title.textContent = 'Add a shape';
       const names = ShapeForm.addFields(type);
       const types = make(
         'div',
         { class: 'segmented shape-types', role: 'radiogroup', 'aria-label': 'Kind of shape' },
-        ...ShapeForm.TYPES.map((one) => {
+        ...TYPES.map((one) => {
           const radio = make('input', { type: 'radio', name: 'shape-type', value: one, checked: one === type });
           radio.addEventListener('change', () => {
             type = one;
             render();
             panel.querySelector('[name="shape-type"]:checked').focus();
+            hooks.onType();
           });
           return make('label', {}, radio, make('span', {}, LABELS[one]));
         }),
@@ -216,9 +108,11 @@ const ShapePanel = (() => {
           }
         },
         onEnd() {},
+        getBox: () => ({ x: 0, y: 0, width: 1, height: 1 }),
       }));
       const problem = make('p', { class: 'field-problem', id: 'add-problem', role: 'alert', hidden: true });
-      const addButton = button(`Add ${LABELS[type].toLowerCase()}`, { class: 'button primary', id: 'add-shape' });
+      const isPath = type === 'path';
+      const addButton = button(isPath ? 'Finish path' : `Add ${LABELS[type].toLowerCase()}`, { class: 'button primary', id: 'add-shape' });
       const submit = () => {
         const wrong = [...fields.values()].find((field) => field.hasProblem);
         problem.textContent = '';
@@ -226,10 +120,9 @@ const ShapePanel = (() => {
           wrong.input.focus();
           return;
         }
-        const values = valuesFor(type);
-        problem.textContent = ShapeForm.problemWith(type, values) || editor.add(type, values);
-        problem.hidden = !problem.textContent;
-        if (problem.hidden) panel.querySelector('#done').focus();
+        if (isPath) hooks.onFinish();
+        else addShape(type, valuesFor(type));
+        if (editor.ids.length) panel.querySelector('#done').focus();
       };
       addButton.addEventListener('click', submit);
       for (const { input } of fields.values()) {
@@ -237,17 +130,59 @@ const ShapePanel = (() => {
           if (event.key === 'Enter' && input.localName === 'input') submit();
         });
       }
-      body.replaceChildren(types, ...parts);
+      const hint = make('p', { class: 'note hint' }, 'Click in the drawing to add points, or drag to make a curve. Click the first point to close the path.');
+      body.replaceChildren(types, ...(isPath ? [hint] : []), ...parts);
       const example = make('div', { class: 'example', id: 'example' }, button('Try an example', { class: 'button ghost', id: 'try-example' }));
-      example.firstChild.addEventListener('click', onExample);
+      example.firstChild.addEventListener('click', hooks.onExample);
       body.append(example);
       foot.replaceChildren(problem, addButton);
     }
 
     // ===== Editing =====
 
-    function buildEdit(element, names, kind) {
-      const parts = build(names, (key) => ({
+    function buildFoot(element, kind) {
+      const action = (text, name, attributes) => {
+        const node = button(text, attributes);
+        node.addEventListener('click', () => hooks.onAct(name));
+        return node;
+      };
+      const done = button('Done', { class: 'button primary', id: 'done' });
+      done.addEventListener('click', () => {
+        editor.select(null);
+        mainButton().focus();
+      });
+      // Groups and uneven shapes come from files, so there is nothing to add
+      // them with.
+      const another = TYPES.includes(kind) ? [button('Add another', { class: 'button small', id: 'add-another' })] : [];
+      another[0]?.addEventListener('click', () => {
+        const problem = editor.addAnother();
+        if (problem) Dom.announce(problem);
+      });
+      const isLocked = editor.elements.some(({ locked }) => locked);
+      foot.replaceChildren(action('Duplicate', 'duplicate', { id: 'duplicate' }), action('Delete', 'delete', { id: 'delete', disabled: isLocked }), ...another, done);
+    }
+
+    function lockedNote(text) {
+      const unlock = button('Unlock', { class: 'button small' });
+      unlock.addEventListener('click', () => hooks.onAct('lock'));
+      return make('div', { class: 'locked-note' }, make('span', {}, text), unlock);
+    }
+
+    function buildPathTools() {
+      const edit = button('Edit points', { class: 'button', id: 'edit-points', 'aria-pressed': 'false' });
+      const smooth = button('Make smooth', { class: 'button small' });
+      const remove = button('Delete point', { class: 'button small' });
+      edit.addEventListener('click', () => hooks.onPoints(tool.mode !== 'points'));
+      smooth.addEventListener('click', () => hooks.onPoint('smooth'));
+      remove.addEventListener('click', () => hooks.onPoint('remove'));
+      const hint = make('p', { class: 'note hint' }, 'Drag the points. Double-click a point to make it smooth or a corner, or the outline to add one.');
+      const more = make('div', { class: 'point-tools' }, hint, smooth, remove);
+      pathTools = { edit, smooth, remove, more };
+      return make('div', { class: 'path-tools' }, edit, more);
+    }
+
+    function buildEdit(element, about) {
+      const handlers = (key) => ({
         onInput(value, opacity) {
           isTakingInput = true;
           try {
@@ -258,65 +193,90 @@ const ShapePanel = (() => {
           }
         },
         onEnd: () => editor.endStep(),
-      }));
-      const { id } = element;
-      const group = make('fieldset', { disabled: element.locked, 'aria-label': 'Fields' }, ...parts);
-      body.replaceChildren(group);
-      if (element.locked) {
-        const unlock = button('Unlock', { class: 'button small' });
-        unlock.addEventListener('click', () => onAct('lock', id));
-        body.prepend(make('div', { class: 'locked-note' }, make('span', {}, 'This shape is locked.'), unlock));
-      }
-      const action = (text, name, attributes) => {
-        const node = button(text, attributes);
-        node.addEventListener('click', () => onAct(name, id));
-        return node;
-      };
-      const done = button('Done', { class: 'button primary', id: 'done' });
-      done.addEventListener('click', () => {
-        editor.select(null);
-        panel.querySelector('#add-shape').focus();
+        getBox: () => (editor.element && SvgGeom.localBounds(editor.element, { hidden: true, measureText: hooks.measureText })) ?? { x: 0, y: 0, width: 1, height: 1 },
+        onHandles: (isOn) => hooks.onHandles(key, isOn),
       });
-      // Paths and groups come from files, so there is nothing to add them with.
-      const another = ShapeForm.TYPES.includes(kind) ? [button('Add another', { class: 'button small', id: 'add-another' })] : [];
-      another[0]?.addEventListener('click', () => {
-        const problem = editor.addAnother();
-        if (problem) Dom.announce(problem);
-      });
-      foot.replaceChildren(
-        action('Duplicate', 'duplicate', { id: 'duplicate' }),
-        action('Delete', 'delete', { id: 'delete', disabled: element.locked }),
-        ...another,
-        done,
+      const parts = build(about, handlers);
+      if (element.type === 'path') parts.unshift(buildPathTools());
+      const place = make('details', { class: 'more-fields arrange-one' }, make('summary', {}, 'Arrange'), arrange.node);
+      place.open = isArrangeOpen;
+      place.addEventListener('toggle', () => (isArrangeOpen = place.open));
+      const group = make('fieldset', { disabled: element.locked, 'aria-label': 'Fields' }, ...parts, place);
+      body.replaceChildren(...(element.locked ? [lockedNote('This shape is locked.')] : []), group);
+      buildFoot(element, about.kind === 'other' || about.kind === 'slanted' ? element.type : about.kind);
+    }
+
+    function buildSeveral() {
+      const locked = editor.elements.filter((one) => one.locked).length;
+      body.replaceChildren(
+        ...(locked ? [lockedNote(locked === 1 ? 'One of them is locked.' : `${locked} of them are locked.`)] : []),
+        make('h3', { class: 'panel-title' }, 'Arrange'),
+        arrange.node,
+        make('p', { class: 'note hint' }, 'They line up with each other. Group them to change them as one.'),
       );
+      buildFoot(null, null);
     }
 
     function render() {
-      const { element } = editor;
+      const { element, elements, doc } = editor;
       const about = element && ShapeForm.read(element);
-      const next = element ? JSON.stringify([element.id, about.fields, about.look, element.locked]) : `add ${type}`;
+      const next = element
+        ? JSON.stringify([element.id, about.fields, about.look, element.locked])
+        : elements.length ? `several ${elements.map(({ locked }) => Number(locked)).join('')}` : `add ${type}`;
+      const values = () => {
+        if (elements.length > 1) return {};
+        if (!element) return valuesFor(type);
+        const { fill, stroke } = about.values;
+        return { ...about.values, fill: Gradients.lookUp(fill, doc.gradients), stroke: Gradients.lookUp(stroke, doc.gradients) };
+      };
       if (next !== signature) {
         const hadFocus = body.contains(document.activeElement);
         const wasAt = hadFocus && document.activeElement.dataset.field;
+        const wasArranging = hadFocus && document.activeElement.dataset.arrange;
         const pressed = foot.contains(document.activeElement) && document.activeElement.id;
         signature = next;
         fields = new Map();
-        if (element) buildEdit(element, about, about.kind);
+        pathTools = null;
+        if (element) buildEdit(element, about);
+        else if (elements.length) buildSeveral();
         else buildAdd();
         isTakingInput = false;
-        showValues(element ? about.values : valuesFor(type));
+        showValues(values());
         if (hadFocus && fields.has(wasAt)) fields.get(wasAt).input.focus();
+        if (wasArranging) arrange.node.querySelector(`[data-arrange="${wasArranging}"]`).focus();
         // The same button of the next shape, or the main one.
-        if (pressed) (foot.querySelector(`#${pressed}`) ?? foot.querySelector('.primary')).focus();
+        if (pressed) (foot.querySelector(`#${pressed}`) ?? mainButton()).focus();
         isNew = true;
         startAtTop();
-      } else if (!isTakingInput) showValues(element ? about.values : valuesFor(type));
+      } else if (!isTakingInput) showValues(values());
       else {
-        const active = document.activeElement.dataset.field?.replace(/(Picker|None)$/, '');
-        for (const [key, field] of fields) if (key !== active) field.show(about.values[key]);
+        const active = document.activeElement.dataset.field?.replace(/(Picker|Other)$/, '');
+        const now = values();
+        for (const [key, field] of fields) if (key !== active) field.show(now[key]);
       }
+      arrange.render();
       if (element) title.textContent = ShapeForm.labelOf(element);
-      else panel.querySelector('#example').hidden = editor.doc.children.length > 0;
+      else if (elements.length) title.textContent = `${elements.length} shapes`;
+      else panel.querySelector('#example').hidden = doc.children.length > 0;
+      showTool(tool);
+    }
+
+    // What the preview is used for: { mode, paint, count } with the number of
+    // points of a new path, and { isChosen, isSmooth } about the point in use.
+    function showTool(next) {
+      tool = next;
+      const { mode, paint, count = 0, isChosen = false, isSmooth = false } = tool;
+      const add = foot.querySelector('#add-shape');
+      if (add) add.disabled = type === 'path' && count < 2;
+      if (pathTools) {
+        const { edit, smooth, remove, more } = pathTools;
+        const isOn = mode === 'points';
+        edit.setAttribute('aria-pressed', String(isOn));
+        more.hidden = !isOn;
+        smooth.disabled = remove.disabled = !isChosen;
+        smooth.textContent = isSmooth ? 'Make corner' : 'Make smooth';
+      }
+      for (const key of ['fill', 'stroke']) fields.get(key)?.showHandles(mode === 'gradient' && paint === key);
     }
 
     // A panel in a tab that is not shown can't be scrolled yet.
@@ -326,8 +286,23 @@ const ShapePanel = (() => {
       isNew = false;
     }
 
-    return { render, startAtTop };
+    return {
+      render,
+      showTool,
+      startAtTop,
+      get isDrawing() {
+        return type === 'path' && !editor.ids.length;
+      },
+      isInField: (key, node) => fields.get(key)?.node.contains(node) ?? false,
+      // The path that was drawn, with the look of the fields.
+      addPath: (d, isSelecting) => addShape('path', { ...valuesFor('path'), d }, { isSelecting }),
+      stopDrawing() {
+        type = 'rect';
+        render();
+        hooks.onType();
+      },
+    };
   }
 
-  return { create, createField };
+  return { create };
 })();

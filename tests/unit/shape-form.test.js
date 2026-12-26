@@ -66,6 +66,7 @@ test('every field reads back what was put into it, and the rest stays', () => {
     x: 33, y: 44, cx: 55, cy: 66, x1: 1, y1: 2, x2: 3, y2: 4, width: 77, height: 88, r: 45, rx: 20, ry: 30, radius: 5, sides: 7,
     points: 8, inner: 60, rotate: 25, content: 'New', fontFamily: 'Arial', fontSize: 31, fontWeight: 400, fill: '#112233',
     fillOpacity: 0.5, stroke: '#445566', strokeOpacity: 0.25, strokeWidth: 7, dasharray: [1, 2], linecap: 'round', linejoin: 'bevel',
+    anchor: 'end', letterSpacing: 3, lineHeight: 2,
   };
   for (const type of ShapeForm.TYPES) {
     // Turned and scaled, so that the fields can't just be the numbers of the element.

@@ -107,5 +107,5 @@ const Moves = (() => {
     ];
   }
 
-  return { tidy, moved, stepFor, dragDistance, nudge, dropIndex, indexWithout, clampZoom, fitZoom, wheelZoom, viewMatrix };
+  return { tidy, moved, hasPlacedGradient, stepFor, dragDistance, nudge, dropIndex, indexWithout, clampZoom, fitZoom, wheelZoom, viewMatrix };
 })();

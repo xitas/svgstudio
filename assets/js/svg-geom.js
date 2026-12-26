@@ -485,18 +485,26 @@ const SvgGeom = (() => {
 
   // A rough size for text, the same on every device. The page can pass
   // `measureText` to use the real one.
-  function estimateText({ x, y, content, fontSize, fontWeight, anchor }) {
+  function estimateText({ x, y, content, fontSize, fontWeight, anchor, letterSpacing, lineHeight }) {
+    const lines = content.split('\n');
+    const isShown = (line) => line.trim() !== '';
+    const [first, last] = [Math.max(0, lines.findIndex(isShown)), Math.max(0, lines.findLastIndex(isShown))];
+    const width = Math.max(...lines.map((line) => Math.max(0, estimateWidth(line, fontSize, fontWeight) + [...line].length * letterSpacing)));
+    const left = { start: 0, middle: width / 2, end: width }[anchor];
+    const step = lineHeight * fontSize;
+    return { x: x - left, y: y - 0.9 * fontSize + first * step, width, height: 1.12 * fontSize + (last - first) * step };
+  }
+
+  function estimateWidth(line, fontSize, fontWeight) {
     let width = 0;
-    for (const char of content) {
+    for (const char of line) {
       if (/[iljtfrI.,:;'|! ()[\]]/.test(char)) width += 0.3;
       else if (/[mwMW@%]/.test(char)) width += 0.88;
       else if (/\p{Lu}/u.test(char)) width += 0.68;
       else if (char.codePointAt(0) >= 0x2e80) width += 1;
       else if (!/\p{M}/u.test(char)) width += 0.55;
     }
-    width *= fontSize * (fontWeight >= 600 ? 1.06 : 1);
-    const left = { start: 0, middle: width / 2, end: width }[anchor];
-    return { x: x - left, y: y - 0.9 * fontSize, width, height: 1.12 * fontSize };
+    return width * fontSize * (fontWeight >= 600 ? 1.06 : 1);
   }
 
   function addText(extent, element, m, options) {
@@ -707,6 +715,7 @@ const SvgGeom = (() => {
     parsePath,
     toPath,
     trace,
+    arcToCurves,
     localBounds,
     bounds,
     hit,

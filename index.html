@@ -48,6 +48,7 @@
                 <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
               </div>
             </div>
+            <div class="menu-arrange" id="menu-arrange"></div>
             <button type="button" id="menu-redo" class="menu-item phone-only">Redo</button>
             <button type="button" id="menu-import" class="menu-item phone-only">Import SVG</button>
             <label class="menu-item">Decimals
@@ -91,6 +92,11 @@
           <section class="preview" aria-label="Preview">
             <div class="column-head canvas-head">
               <button type="button" class="link canvas-line" id="canvas-line" aria-expanded="false" aria-controls="canvas-form"></button>
+              <div class="group-bar" id="group-bar" hidden>
+                <span id="group-text"></span>
+                <button type="button" class="button small" id="group-leave" title="Leave the group (Escape)">Leave</button>
+              </div>
+              <button type="button" class="toggle" id="grid" aria-pressed="false" title="Show a grid and snap to it">Grid</button>
               <div class="zoom" role="group" aria-label="Zoom">
                 <span class="note zoom-value" id="zoom-value"></span>
                 <button type="button" data-zoom="fit" aria-pressed="true">Fit</button>
@@ -100,7 +106,7 @@
             </div>
             <div class="canvas-form" id="canvas-form" role="group" aria-label="Canvas" hidden></div>
             <div class="stage" id="stage" tabindex="0" role="application" aria-label="Drawing" aria-describedby="stage-help"></div>
-            <p class="sr-only" id="stage-help">Tab goes through the shapes. Arrow keys move the selected shape, with Shift by 10. Escape deselects it.</p>
+            <p class="sr-only" id="stage-help">Tab goes through the shapes. Arrow keys move what is selected, with Shift by 10. Enter goes into a group or to the points of a path. Escape goes back or deselects.</p>
           </section>
           <section class="shapes" id="shapes" aria-labelledby="shapes-title">
             <div class="shapes-head">
@@ -159,11 +165,21 @@
   <script src="assets/js/svg-css.js"></script>
   <script src="assets/js/svg-read.js"></script>
   <script src="assets/js/moves.js"></script>
+  <script src="assets/js/resize.js"></script>
+  <script src="assets/js/arrange.js"></script>
+  <script src="assets/js/path-edit.js"></script>
+  <script src="assets/js/gradients.js"></script>
   <script src="assets/js/shape-form.js"></script>
   <script src="assets/js/editor.js"></script>
   <script src="assets/js/example.js"></script>
   <script src="assets/js/dom.js"></script>
+  <script src="assets/js/select-tool.js"></script>
+  <script src="assets/js/path-tool.js"></script>
+  <script src="assets/js/gradient-tool.js"></script>
   <script src="assets/js/preview.js"></script>
+  <script src="assets/js/field.js"></script>
+  <script src="assets/js/gradient-editor.js"></script>
+  <script src="assets/js/arrange-bar.js"></script>
   <script src="assets/js/shape-panel.js"></script>
   <script src="assets/js/shapes-row.js"></script>
   <script src="assets/js/code-panel.js"></script>

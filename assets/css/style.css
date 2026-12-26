@@ -631,8 +631,29 @@ button.menu-item:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.fields-paint .paint {
+/* Its parts are in the columns, with the opacity after the color. */
+.fields-paint > .paint {
+  display: contents;
+}
+
+.fields-paint > .paint > .paint-head,
+.fields-paint > .paint > .gradient {
+  grid-column: 1 / -1;
+}
+
+.fields-paint > .paint > .paint-head {
+  margin-bottom: -0.25rem;
+}
+
+.fields-paint > .paint > .paint-row {
   grid-column: span 2;
+  align-self: end;
+}
+
+.fields-paint > .paint > .field-problem {
+  order: 1;
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .fields-paint > .field:not(.paint) {
@@ -701,6 +722,7 @@ button.menu-item:hover {
 }
 
 .field input[type="text"],
+.field textarea,
 .field select,
 .code-settings select {
   width: 100%;
@@ -713,6 +735,17 @@ button.menu-item:hover {
   border-radius: 0.375rem;
   font: inherit;
   font-size: 0.9375rem;
+}
+
+.field textarea {
+  display: block;
+  padding: 0.375rem 0.5rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.field select + input[type="text"] {
+  margin-top: 0.375rem;
 }
 
 .field input::placeholder {
@@ -755,8 +788,136 @@ button.menu-item:hover {
   cursor: pointer;
 }
 
-.paint-none input[type="color"] {
-  opacity: 0.4;
+.paint-head .segmented span {
+  padding: 0 0.4375rem;
+  font-size: 0.8125rem;
+}
+
+/* The bar shows the colors of a gradient from its start to its end. */
+.gradient {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.gradient > .button {
+  justify-self: start;
+}
+
+.gradient-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gradient-head .segmented span {
+  font-size: 0.8125rem;
+}
+
+.gradient-bar {
+  position: relative;
+  height: 2rem;
+  margin: 0 0.5rem;
+  cursor: copy;
+  touch-action: none;
+}
+
+.gradient-track {
+  position: absolute;
+  inset: 0.375rem 0;
+  border-radius: 0.1875rem;
+  box-shadow: 0 0 0 1px var(--control-border);
+}
+
+.gradient-stop {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  width: 0.75rem;
+  margin-left: -0.375rem;
+  border: 2px solid var(--outline-edge);
+  border-radius: 0.25rem;
+  box-shadow: 0 0 0 1px var(--outline);
+  cursor: ew-resize;
+}
+
+.gradient-stop.is-chosen {
+  top: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 2px var(--outline), 0 0 0 3px var(--outline-edge);
+}
+
+.gradient .fields .field:first-child {
+  grid-column: 1 / -1;
+}
+
+/* ===== Lining up shapes, and the points of a path ===== */
+.arrange {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.25rem;
+}
+
+.arrange .icon-button {
+  padding: 0;
+  background: var(--chip-bg);
+}
+
+.arrange .icon-button:hover {
+  background: var(--button-hover);
+}
+
+.arrange [aria-disabled="true"],
+.arrange [aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.line-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arrange-one {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.arrange-one .arrange {
+  padding-top: 0.5rem;
+}
+
+.menu-arrange {
+  padding: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.hint {
+  font-size: 0.875rem;
+}
+
+.path-tools {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.point-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.point-tools .hint {
+  grid-column: 1 / -1;
 }
 
 .example {
@@ -815,6 +976,11 @@ button.menu-item:hover {
   text-align: right;
 }
 
+.toggle {
+  margin-left: auto;
+}
+
+.toggle,
 .zoom button {
   min-height: 1.75rem;
   padding: 0 0.625rem;
@@ -827,11 +993,14 @@ button.menu-item:hover {
   cursor: pointer;
 }
 
+.toggle:hover,
 .zoom button:hover {
   background: var(--button-hover);
 }
 
-.zoom button[aria-pressed="true"] {
+.toggle[aria-pressed="true"],
+.zoom button[aria-pressed="true"],
+.button[aria-pressed="true"] {
   background: var(--selected-bg);
   color: var(--selected-text);
 }
@@ -913,10 +1082,56 @@ button.menu-item:hover {
   stroke-dasharray: 4 4;
 }
 
-.corner {
+/* The box of each of several shapes, fainter than the one around all. */
+.outline-part {
+  stroke-opacity: 0.6;
+}
+
+.handle {
   fill: var(--outline-edge);
   stroke: var(--outline);
-  stroke-width: 1;
+  stroke-width: 1.25;
+}
+
+.handle-chosen {
+  fill: var(--outline);
+  stroke: var(--outline-edge);
+}
+
+.grid-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+}
+
+/* The size or the angle, next to the pointer. */
+.drag-label {
+  position: fixed;
+  z-index: 6;
+  padding: 0.125rem 0.5rem;
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* In the place of the canvas line, so that nothing moves or is covered. */
+.group-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.group-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ===== The shapes ===== */
@@ -952,9 +1167,29 @@ button.menu-item:hover {
   list-style: none;
 }
 
-.chip {
+.chip-item {
   position: relative;
+  max-width: 100%;
+}
+
+/* An open group takes the whole row, with its shapes indented below it. */
+.chip-open {
+  flex: 0 0 100%;
+}
+
+.chips-inside {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.375rem 0 0 0.75rem;
+  padding: 0 0 0 0.75rem;
+  border-left: 1px solid var(--control-border);
+  list-style: none;
+}
+
+.chip {
+  display: flex;
+  width: fit-content;
   max-width: 100%;
   background: var(--chip-bg);
   border: 1px solid var(--control-border);
@@ -964,6 +1199,7 @@ button.menu-item:hover {
 }
 
 .chip-main,
+.chip-twist,
 .chip-more {
   display: inline-flex;
   align-items: center;
@@ -986,6 +1222,24 @@ button.menu-item:hover {
   padding: 0;
 }
 
+.chip-twist {
+  justify-content: center;
+  min-width: 1.5rem;
+  padding: 0;
+}
+
+.chip-twist + .chip-main {
+  padding-left: 0.125rem;
+}
+
+.chip-twist[hidden] + .chip-main {
+  padding-left: 0.5rem;
+}
+
+.chip-twist[aria-expanded="true"] .chip-icon {
+  transform: rotate(90deg);
+}
+
 .chip:hover {
   background: var(--button-hover);
 }
@@ -995,6 +1249,12 @@ button.menu-item:hover {
   background: var(--selected-bg);
   color: var(--selected-text);
   border-color: var(--selected-bg);
+}
+
+/* A group that is being worked in. */
+.chip-around {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 
 .chip-label {
@@ -1139,11 +1399,11 @@ button.menu-item:hover {
   white-space: pre-wrap;
 }
 
-.code-line[data-id] {
+.code-line[data-path] {
   cursor: pointer;
 }
 
-.code-line[data-id]:hover {
+.code-line[data-path]:hover {
   background: var(--button-hover);
 }
 
@@ -1432,9 +1692,18 @@ button.menu-item:hover {
     display: none;
   }
 
+  .toggle,
   .zoom button {
-    min-width: 2.75rem;
     padding: 0 0.375rem;
+  }
+
+  .canvas-head,
+  .zoom {
+    gap: 0.125rem;
+  }
+
+  .gradient-bar {
+    height: 2.75rem;
   }
 
   .canvas-form {
@@ -1460,8 +1729,18 @@ button.menu-item:hover {
     max-height: none;
   }
 
-  .chip {
+  .chips-inside {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .chip-item,
+  .chip-open {
     flex: none;
+  }
+
+  .chip {
+    width: auto;
   }
 
   .chip-main,
@@ -1475,8 +1754,10 @@ button.menu-item:hover {
     max-width: none;
   }
 
+  .chip-twist,
   .chip-more {
     min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 
   .chip-grip {
@@ -1506,6 +1787,7 @@ button.menu-item:hover {
 
   /* iOS zooms in on a field whose text is smaller than 16px. */
   .field input[type="text"],
+  .field textarea,
   .field select,
   .code-settings select,
   .menu-item select {
@@ -1518,22 +1800,39 @@ button.menu-item:hover {
     height: 2.75rem;
   }
 
-  /* Touch targets of at least 44px. */
+  /* The choices are as wide as each other where their texts allow it. */
+  .segmented label {
+    flex: 1 1 0;
+  }
+
+  .segmented span {
+    width: 100%;
+  }
+
+  .paint-head,
+  .gradient-head {
+    gap: 0.75rem;
+  }
+
+  .paint-head .segmented,
+  .gradient-head .segmented {
+    flex: 1;
+    max-width: 20rem;
+  }
+
+  /* Touch targets of at least 44px, whatever the width of their text. */
   .button,
   .button.small,
   .icon-button,
   .menu-item,
   .link,
   .check,
+  .toggle,
   .zoom button,
-  .shape-types span,
+  .segmented span,
   .more-fields summary {
-    min-height: 2.75rem;
-  }
-
-  .icon-button,
-  .check {
     min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 
   .more-fields summary {
@@ -1544,7 +1843,9 @@ button.menu-item:hover {
 /* Forced colors drop custom backgrounds; keep the chosen button filled. */
 @media (forced-colors: active) {
   .theme-switch button[aria-pressed="true"],
+  .toggle[aria-pressed="true"],
   .zoom button[aria-pressed="true"],
+  .button[aria-pressed="true"],
   .segmented input:checked + span,
   .chip-selected {
     forced-color-adjust: none;
@@ -1553,6 +1854,8 @@ button.menu-item:hover {
   }
 
   .drawing,
+  .gradient-track,
+  .gradient-stop,
   .swatch {
     forced-color-adjust: none;
   }

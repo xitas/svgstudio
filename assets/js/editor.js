@@ -1,49 +1,114 @@
 'use strict';
 
 // The state of the editor: the drawing with its undo steps, its name and the
-// selected element. Pure, apart from calling `onChange`.
+// selection. Pure, apart from calling `onChange`.
 //
-// Only elements at the top level can be selected, so a group counts as one
-// shape. Everything a person does goes through here, which refuses to change
-// locked elements.
+// The selected elements are siblings: at the top level, or in the group that is
+// being worked in, the `context`. Everything a person does goes through here,
+// which refuses to change locked elements. Distances and matrices that come in
+// are those of the drawing, also inside groups that are turned or scaled.
 const Editor = (() => {
   const { DocError } = SvgDoc;
+  const { multiply, invert, matrixOf } = SvgGeom;
   const UNTITLED = 'Untitled';
   const ANOTHER_BY = 10;
 
   const newPage = () => SvgDoc.create({ width: 480, height: 360 });
 
-  // What SvgDoc.update takes, from a changed copy of an element.
-  function propertiesOf({ id, type, children, ...properties }) {
-    return properties;
-  }
-
   // onChange(what) gets { doc, selection, name }, each true when it changed.
   function create({ doc = newPage(), name = UNTITLED, onChange = () => {} } = {}) {
     let history = SvgDoc.startHistory(doc);
-    let selected = null;
+    let ids = [];
+    let context = null; // The id of a group.
     let steps = 0;
+    let measureText = null;
     const names = new WeakMap(); // Of drawings that took each other's place.
 
-    const element = () => history.doc.children.find(({ id }) => id === selected) ?? null;
+    // ===== The selection =====
 
-    function show(next, id, given = name) {
-      const before = { doc: history.doc, id: selected, name };
+    const siblings = () => (context === null ? history.doc.children : SvgDoc.find(history.doc, context).children);
+    const parentOf = (id) => SvgDoc.pathTo(history.doc, id).at(-2)?.id ?? null;
+
+    function elements() {
+      if (!ids.length) return [];
+      const wanted = new Set(ids);
+      return siblings().filter(({ id }) => wanted.has(id));
+    }
+    const element = () => (ids.length === 1 ? (elements()[0] ?? null) : null);
+    const movable = () => elements().filter(({ locked }) => !locked);
+
+    // From the coordinates of the selected elements to those of the drawing.
+    function parentMatrix() {
+      if (context === null) return SvgGeom.IDENTITY;
+      return SvgDoc.pathTo(history.doc, context).reduce((matrix, group) => multiply(matrix, matrixOf(group)), SvgGeom.IDENTITY);
+    }
+
+    function boundsOf(one, matrix = parentMatrix()) {
+      return SvgGeom.bounds(one, { parentMatrix: matrix, hidden: true, measureText });
+    }
+
+    // The box around elements in the drawing, or null.
+    function boxOf(list = elements()) {
+      const matrix = parentMatrix();
+      return Arrange.union(list.map((one) => boundsOf(one, matrix)));
+    }
+
+    function show(next, chosen, { inside = context, given = name } = {}) {
+      const before = { doc: history.doc, ids, context, name };
       history = next;
-      selected = id;
-      if (!element()) selected = null;
+      context = inside !== null && SvgDoc.find(history.doc, inside)?.type === 'group' ? inside : null;
+      const there = new Set(siblings().map(({ id }) => id));
+      ids = chosen.filter((id) => there.has(id));
       name = given;
-      const what = { doc: before.doc !== history.doc, selection: before.id !== selected, name: before.name !== name };
+      const what = {
+        doc: before.doc !== history.doc,
+        selection: before.context !== context || before.ids.length !== ids.length || before.ids.some((id, i) => id !== ids[i]),
+        name: before.name !== name,
+      };
       if (what.doc || what.selection || what.name) onChange(what);
     }
+
+    // Selects elements by an id, a list of them, or null for none. Those in
+    // another group than the first one are left out.
+    function select(wanted) {
+      endStep();
+      const list = [wanted ?? []].flat();
+      const inside = list.length ? parentOf(list[0]) : context;
+      show(history, list, { inside });
+    }
+
+    // Adds an element to the selection, or takes it out.
+    function toggle(id) {
+      if (!ids.length || parentOf(id) !== context) select(id);
+      else select(ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]);
+    }
+
+    // Works inside a group, or outside of it with null.
+    function enter(group) {
+      endStep();
+      show(history, [], { inside: group });
+    }
+
+    // Goes out of the group, which is selected then.
+    function leave() {
+      if (context !== null) select(context);
+    }
+
+    // From the ids that lead to a shape: the one of them to select here. Outside
+    // of the group, that is the outermost.
+    function reachable(path) {
+      return path[path.indexOf(context) + 1] ?? null;
+    }
+
+    // ===== Changing =====
 
     // Runs a command of SvgDoc, given as a function of the document, as one undo
     // step, or as part of the last step when `merge` is the same. Returns why
     // it can't be done, or an empty text.
     function run(command, { merge = null, isSelecting = true } = {}) {
       try {
-        const { doc: next, ids } = command(history.doc);
-        show(SvgDoc.commit(history, next, { merge }), isSelecting && ids.length ? ids[0] : selected);
+        const { doc: next, ids: made } = command(history.doc);
+        show(SvgDoc.commit(history, SvgDoc.cleanGradients(next), { merge }), isSelecting && made.length ? made : ids);
         return '';
       } catch (error) {
         if (!(error instanceof DocError)) throw error;
@@ -58,24 +123,38 @@ const Editor = (() => {
       history = SvgDoc.endMerge(history);
     }
 
-    function select(id) {
-      endStep();
-      show(history, id);
-    }
-
     function travel(direction) {
       endStep();
       const next = direction(history);
-      show(next, selected, names.get(next.doc) ?? name);
+      show(next, ids, { given: names.get(next.doc) ?? name });
     }
 
-    // ===== Changing shapes =====
+    // A matrix of the drawing as one inside the group.
+    function inContext(matrix) {
+      const outer = parentMatrix();
+      const inverse = invert(outer);
+      return inverse ? multiply(inverse, multiply(matrix, outer)) : SvgGeom.IDENTITY;
+    }
 
-    function add(type, values) {
+    // ===== Adding =====
+
+    function addElement(current, made) {
+      const inverse = invert(parentMatrix());
+      const placed = context === null || !inverse ? made : Resize.transformed(made, inverse);
+      return SvgDoc.add(current, placed, { parent: context });
+    }
+
+    // Adds a shape with values from the panel, in which a paint can be a whole
+    // gradient.
+    function add(type, values, { isSelecting = true } = {}) {
+      endStep();
       return run((current) => {
-        const made = ShapeForm.create(type, values, current);
-        return SvgDoc.add(current, { ...made, name: ShapeForm.freeName(current.children, ShapeForm.LABELS[type]) });
-      });
+        const plain = ShapeForm.create(type, { ...values, fill: 'none', stroke: 'none' }, current);
+        const box = SvgGeom.localBounds(plain, { hidden: true });
+        const { doc: next, properties } = Gradients.resolve(current, values, box);
+        const made = ShapeForm.create(type, properties, next);
+        return addElement(next, { ...made, name: ShapeForm.freeName(siblings(), ShapeForm.LABELS[type]) });
+      }, { isSelecting });
     }
 
     // Adds a shape like the selected one, 10 pixels further and on top.
@@ -85,18 +164,29 @@ const Editor = (() => {
       endStep();
       return run((current) => {
         const by = ANOTHER_BY / Moves.viewMatrix(current, 1)[0];
-        const name = ShapeForm.freeName(current.children, ShapeForm.labelOf({ ...like, name: '' }));
-        return SvgDoc.add(current, { ...Moves.moved(like, by, by, current.gradients), name, locked: false, visible: true });
+        const named = ShapeForm.freeName(siblings(), ShapeForm.labelOf({ ...like, name: '' }));
+        const made = Resize.transformed(like, inContext(Resize.translation(by, by)), current.gradients);
+        return SvgDoc.add(current, { ...made, name: named, locked: false, visible: true }, { parent: context });
       });
     }
 
+    // ===== Changing shapes =====
+
+    function withGradient(current, target, key, gradient) {
+      const box = SvgGeom.localBounds(target, { hidden: true, measureText });
+      const { doc: next, id } = Gradients.replace(current, target, key, Gradients.fitted(gradient, box));
+      return SvgDoc.update(next, [target.id], { [key]: { gradient: id } });
+    }
+
     // Changes the selected shape by a field of the panel. Changes of the same
-    // field in a row, such as typing, are one step until endStep().
+    // field in a row, such as typing, are one step until endStep(). A paint can
+    // be a whole gradient.
     function change(key, value, opacity = 1) {
       const target = element();
       if (!target || target.locked) return '';
       return run(
         (current) => {
+          if (value?.stops) return withGradient(current, target, key, value);
           const properties = ShapeForm.change(target, key, value, current.gradients);
           if ((key === 'fill' || key === 'stroke') && opacity < 1) properties[`${key}Opacity`] = opacity;
           return SvgDoc.update(current, [target.id], properties);
@@ -105,74 +195,186 @@ const Editor = (() => {
       );
     }
 
-    function moveBy(dx, dy, merge) {
+    // Puts the points of a path, from PathEdit. Without any left, it is removed.
+    function setPath(parts, { merge = null } = {}) {
       const target = element();
-      if (!target || target.locked) return;
-      run((current) => SvgDoc.update(current, [target.id], propertiesOf(Moves.moved(target, dx, dy, current.gradients))), { merge });
+      if (!target || target.locked) return '';
+      if (!parts.length) return act('delete');
+      return run((current) => SvgDoc.put(current, [Resize.withGeometry(target, { d: PathEdit.write(parts) })]), { merge });
     }
 
-    const nudge = (dx, dy) => moveBy(dx, dy, `${selected} nudge`);
+    const put = (start, list, matrix) => {
+      const inner = inContext(matrix);
+      return SvgDoc.put(start, list.map((one) => Resize.transformed(one, inner, start.gradients)));
+    };
 
-    // Moves the selected shape while dragging: to(dx, dy) counts from the start.
-    // Returns null when it can't be moved.
-    function drag() {
-      const start = element();
-      if (!start || start.locked) return null;
+    // Applies a matrix to what is selected.
+    function transform(matrix, options) {
+      const list = movable();
+      return list.length ? run((current) => put(current, list, matrix), { isSelecting: false, ...options }) : '';
+    }
+
+    const nudge = (dx, dy) => transform(Resize.translation(dx, dy), { merge: `${ids} nudge` });
+
+    // Changes that follow a pointer and are one step: to(value) starts from the
+    // drawing as it was each time, for which `change` returns null.
+    function follow(change) {
       endStep();
-      const { doc: startDoc } = history;
+      const { doc: start } = history;
       const merge = `drag ${++steps}`;
-      const to = (dx, dy) => {
-        const properties = propertiesOf(Moves.moved(start, dx, dy, startDoc.gradients));
-        run(() => (dx || dy ? SvgDoc.update(startDoc, [start.id], properties) : { doc: startDoc, ids: [] }), { merge });
-      };
+      const same = () => ({ doc: start, ids: [] });
       return {
-        to,
+        to: (value) => run(() => change(start, value) ?? same(), { merge, isSelecting: false }),
         end: endStep,
         cancel() {
-          if (history.merge === merge) to(0, 0);
+          if (history.merge === merge) run(same, { merge, isSelecting: false });
           endStep();
         },
       };
     }
 
-    function duplicate(id) {
+    // These return null when nothing can be changed. The value is a matrix, the
+    // parts of a path from PathEdit, or a gradient for the paint `key`.
+    function drag() {
+      const list = movable();
+      return list.length ? follow((start, matrix) => (matrix.some((value, i) => value !== SvgGeom.IDENTITY[i]) ? put(start, list, matrix) : null)) : null;
+    }
+
+    function dragPath() {
+      const [target] = movable();
+      return target ? follow((start, parts) => SvgDoc.put(start, [Resize.withGeometry(target, { d: PathEdit.write(parts) })])) : null;
+    }
+
+    function dragPaint(key) {
+      const [target] = movable();
+      return target ? follow((start, gradient) => withGradient(start, target, key, gradient)) : null;
+    }
+
+    // ===== Arranging =====
+
+    // Moves each selected element by its own distance.
+    function moveEach(list, moves) {
+      endStep();
       return run((current) => {
-        const { viewBox } = current;
-        const by = Math.max(1, Math.round(Math.min(viewBox.width, viewBox.height) / 36));
-        const { doc: copied, ids } = SvgDoc.duplicate(current, [id]);
-        return SvgDoc.update(copied, ids, (copy) => ({
-          ...propertiesOf(Moves.moved(copy, by, by, current.gradients)),
-          name: ShapeForm.freeName(current.children, ShapeForm.labelOf(copy)),
-          locked: false,
-          visible: true,
-        }));
+        const moved = list.map((one, i) => Resize.transformed(one, inContext(Resize.translation(...moves[i])), current.gradients));
+        return SvgDoc.put(current, moved.filter((one, i) => moves[i].some((by) => Math.abs(by) > 1e-9)));
+      }, { isSelecting: false });
+    }
+
+    // What can be measured of the selection, with its boxes in the drawing.
+    function measured() {
+      const matrix = parentMatrix();
+      const all = movable().map((one) => [one, boundsOf(one, matrix)]).filter(([, box]) => box);
+      return [all.map(([one]) => one), all.map(([, box]) => box)];
+    }
+
+    // To the box of the selection, or to the canvas when it is one shape.
+    function align(side) {
+      const [list, boxes] = measured();
+      if (!list.length) return '';
+      return moveEach(list, Arrange.align(boxes, side, list.length > 1 ? Arrange.union(boxes) : history.doc.viewBox));
+    }
+
+    function distribute(axis) {
+      const [list, boxes] = measured();
+      return list.length > 2 ? moveEach(list, Arrange.distribute(boxes, axis)) : '';
+    }
+
+    function flip(isHorizontal) {
+      const box = boxOf(movable());
+      endStep();
+      return box ? transform(Resize.flipMatrix(box, isHorizontal)) : '';
+    }
+
+    function group() {
+      if (!ids.length) return '';
+      endStep();
+      return run((current) => {
+        const made = SvgDoc.group(current, ids);
+        return SvgDoc.update(made.doc, made.ids, { name: ShapeForm.freeName(siblings(), ShapeForm.LABELS.group) });
       });
     }
 
-    // The actions of a shape's menu. Returns why one can't be done, or an empty
-    // text.
-    function act(action, id) {
-      const target = history.doc.children.find((one) => one.id === id);
-      if (!target) return '';
-      if (target.locked && action === 'delete') return 'Unlock it first';
+    function ungroup() {
+      const groups = movable().filter(({ type }) => type === 'group');
+      if (!groups.length) return '';
       endStep();
+      return run((current) => {
+        const freed = SvgDoc.ungroup(current, groups.map(({ id }) => id));
+        // Puts what the group moved into the numbers of the shapes.
+        return SvgDoc.put(freed.doc, freed.ids.map((id) => Moves.moved(SvgDoc.find(freed.doc, id), 0, 0, current.gradients)));
+      });
+    }
+
+    // ===== The actions of a shape's menu =====
+
+    function duplicate(targets) {
+      return run((current) => {
+        const { viewBox } = current;
+        const by = Math.max(1, Math.round(Math.min(viewBox.width, viewBox.height) / 36));
+        const { doc: copied, ids: made } = SvgDoc.duplicate(current, targets);
+        const taken = [...siblings()];
+        const matrix = inContext(Resize.translation(by, by));
+        const copies = made.map((id) => {
+          const copy = Resize.transformed(SvgDoc.find(copied, id), matrix, current.gradients);
+          const named = { ...copy, name: ShapeForm.freeName(taken, ShapeForm.labelOf(copy)), locked: false, visible: true };
+          taken.push(named);
+          return named;
+        });
+        return SvgDoc.put(copied, copies);
+      });
+    }
+
+    // A group that loses its last shape goes as well.
+    function remove(targets) {
+      return run((current) => {
+        let { doc: next } = SvgDoc.remove(current, targets);
+        const outer = SvgDoc.pathTo(current, targets[0]).slice(0, -1).toReversed();
+        for (const { id } of outer) {
+          if (SvgDoc.find(next, id).children.length) break;
+          ({ doc: next } = SvgDoc.remove(next, [id]));
+        }
+        return { doc: next, ids: [] };
+      });
+    }
+
+    // Does it with the element, or with the whole selection when that has it or
+    // no id is given. Returns why it can't be done, or an empty text.
+    function act(action, id = null) {
+      if (id !== null && !ids.includes(id)) select(id);
+      const targets = elements();
+      if (!targets.length) return '';
+      endStep();
+      const all = targets.map((one) => one.id);
       const keep = { isSelecting: false };
       switch (action) {
         case 'forward':
         case 'back':
         case 'front':
         case 'bottom':
-          return run((current) => SvgDoc.reorder(current, [id], action), keep);
+          return run((current) => SvgDoc.reorder(current, all, action), keep);
         case 'duplicate':
-          return duplicate(id);
+          return duplicate(all);
         case 'hide':
-          return run((current) => SvgDoc.update(current, [id], { visible: !target.visible }), keep);
+          return run((current) => SvgDoc.update(current, all, { visible: !targets[0].visible }), keep);
         case 'lock':
-          return run((current) => SvgDoc.update(current, [id], { locked: !target.locked }), keep);
+          return run((current) => SvgDoc.update(current, all, { locked: !targets[0].locked }), keep);
         case 'delete':
-          return run((current) => SvgDoc.remove(current, [id]), keep);
+          if (targets.some(({ locked }) => locked)) return 'Unlock it first';
+          return remove(all);
+        case 'group':
+          return group();
+        case 'ungroup':
+          return ungroup();
+        case 'flip-x':
+        case 'flip-y':
+          return flip(action === 'flip-x');
+        case 'distribute-x':
+        case 'distribute-y':
+          return distribute(action.at(-1));
         default:
-          throw new RangeError(`Unknown action: ${action}`);
+          if (!(action.replace('align-', '') in Arrange.SIDES)) throw new RangeError(`Unknown action: ${action}`);
+          return align(action.replace('align-', ''));
       }
     }
 
@@ -205,7 +407,7 @@ const Editor = (() => {
       endStep();
       names.set(history.doc, name);
       names.set(next, given);
-      show(SvgDoc.commit(history, next), null, given);
+      show(SvgDoc.commit(history, next), [], { inside: null, given });
     }
 
     return {
@@ -215,8 +417,17 @@ const Editor = (() => {
       get name() {
         return name;
       },
-      get selected() {
-        return selected;
+      get ids() {
+        return ids;
+      },
+      get context() {
+        return context;
+      },
+      get siblings() {
+        return siblings();
+      },
+      get elements() {
+        return elements();
       },
       get element() {
         return element();
@@ -227,20 +438,33 @@ const Editor = (() => {
       get canRedo() {
         return history.future.length > 0;
       },
+      // Measures texts as the page shows them, which else are estimated.
+      measureWith(measure) {
+        measureText = measure;
+      },
       rename(text) {
         const given = text.trim().slice(0, 100) || UNTITLED;
         if (names.has(history.doc)) names.set(history.doc, given);
-        show(history, selected, given);
+        show(history, ids, { given });
       },
       undo: () => travel(SvgDoc.undo),
       redo: () => travel(SvgDoc.redo),
       endStep,
+      parentMatrix,
+      boxOf,
       select,
+      toggle,
+      enter,
+      leave,
+      reachable,
       add,
       addAnother,
       change,
+      setPath,
       nudge,
       drag,
+      dragPath,
+      dragPaint,
       act,
       renameShape,
       moveTo,

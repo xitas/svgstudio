@@ -8,7 +8,8 @@
 const ShapeForm = (() => {
   const { tidy } = Moves;
 
-  // The shapes that can be added. The model has stars as polygons.
+  // The shapes that can be added by fields. Paths are drawn. The model has stars
+  // as polygons.
   const TYPES = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'star', 'text'];
   const LABELS = {
     rect: 'Rectangle', circle: 'Circle', ellipse: 'Ellipse', line: 'Line', polygon: 'Polygon', star: 'Star', text: 'Text',
@@ -43,6 +44,9 @@ const ShapeForm = (() => {
     fontFamily: { label: 'Font', kind: 'text' },
     fontSize: { label: 'Font size', min: 0.1, max: LARGE },
     fontWeight: { label: 'Weight', min: 1, max: 1000 },
+    anchor: { label: 'Alignment', kind: 'choice', choices: ['start', 'middle', 'end'] },
+    letterSpacing: { label: 'Letter spacing', min: -1000, max: 1000 },
+    lineHeight: { label: 'Line height', min: 0.1, max: 10 },
     fill: { label: 'Fill', kind: 'paint' },
     fillOpacity: percent('Fill opacity %'),
     stroke: { label: 'Stroke', kind: 'paint' },
@@ -51,11 +55,19 @@ const ShapeForm = (() => {
     dasharray: { label: 'Dashes', kind: 'dashes' },
     linecap: { label: 'Line ends', kind: 'choice', choices: ['butt', 'round', 'square'] },
     linejoin: { label: 'Corners', kind: 'choice', choices: ['miter', 'round', 'bevel'] },
+    offset: percent('Position %'),
+    stopColor: { label: 'Stop color', kind: 'paint' },
+    stopOpacity: percent('Stop opacity %'),
+    angle: { label: 'Angle °', min: -360, max: 360 },
+    gradientX: { label: 'Center X %', min: -1000, max: 1000, factor: 100 },
+    gradientY: { label: 'Center Y %', min: -1000, max: 1000, factor: 100 },
+    gradientR: { label: 'Radius %', min: 0.1, max: 1000, factor: 100 },
+    gridSize: { label: 'Grid size', min: 0.1, max: 10_000 },
     canvasWidth: { label: 'Canvas width', min: 1, max: 100_000 },
     canvasHeight: { label: 'Canvas height', min: 1, max: 100_000 },
   };
 
-  const TEXT = ['content', 'fontFamily', 'fontSize', 'fontWeight'];
+  const TEXT = ['content', 'fontFamily', 'fontSize', 'fontWeight', 'anchor', 'letterSpacing', 'lineHeight'];
   const ADD_FIELDS = {
     rect: ['width', 'height', 'radius', 'rotate'],
     circle: ['r'],
@@ -64,6 +76,7 @@ const ShapeForm = (() => {
     polygon: ['sides', 'r', 'rotate'],
     star: ['points', 'r', 'inner', 'rotate'],
     text: [...TEXT, 'rotate'],
+    path: [],
   };
   const EDIT_FIELDS = {
     rect: ['x', 'y', ...ADD_FIELDS.rect],
@@ -228,6 +241,7 @@ const ShapeForm = (() => {
     } else if (kind === 'text') {
       for (const key of TEXT) values[key] = element[key];
       values.fontSize *= scaleY;
+      values.letterSpacing *= scaleX;
     }
     let fields = EDIT_FIELDS[kind];
     if (kind === 'other') fields = fields.filter((key) => (key !== 'width' && key !== 'height') || values[key] > 0);
@@ -245,10 +259,15 @@ const ShapeForm = (() => {
     let next = { ...element };
     const [scaleX, scaleY] = [Math.abs(transform.scaleX) || 1, Math.abs(transform.scaleY) || 1];
 
-    if (LOOK.includes(key) || ['content', 'fontFamily', 'fontWeight'].includes(key)) next[key] = value;
+    if (LOOK.includes(key) || ['content', 'fontFamily', 'fontWeight', 'anchor', 'lineHeight'].includes(key)) next[key] = value;
     else if (key === 'radius') next.rx = next.ry = value;
     else if (kind === 'line') {
       const { x1, y1, x2, y2 } = { ...read(element).values, [key]: value };
+      if (Moves.hasPlacedGradient(element, gradients) && SvgGeom.isPlain(transform)) {
+        // The gradient stays with the transform.
+        const { x, y } = transform;
+        return difference(element, { ...element, x1: tidy(x1 - x), y1: tidy(y1 - y), x2: tidy(x2 - x), y2: tidy(y2 - y) });
+      }
       next = { ...element, x1: tidy(x1), y1: tidy(y1), x2: tidy(x2), y2: tidy(y2), transform: SvgDoc.NO_TRANSFORM };
     } else {
       const from = position(element, about);
@@ -302,7 +321,8 @@ const ShapeForm = (() => {
       line: { length: part(4 / 3), rotate: 0 },
       polygon: { sides: 6, r: part(0.5), rotate: 0 },
       star: { points: 5, r: part(0.5), inner: 45, rotate: 0 },
-      text: { content: 'Hello', fontFamily: 'sans-serif', fontSize: part(0.4), fontWeight: 700, rotate: 0 },
+      text: { content: 'Hello', fontFamily: 'sans-serif', fontSize: part(0.4), fontWeight: 700, anchor: 'middle', letterSpacing: 0, lineHeight: 1.2, rotate: 0 },
+      path: { fill: 'none', stroke: '#4a86c5', strokeWidth: part(1 / 30) },
     }[type];
     const look = { ...DEFAULT_LOOK, strokeWidth: part(1 / 60) };
     return { ...look, ...(type === 'line' && { stroke: '#4a86c5', strokeWidth: part(1 / 30) }), ...own };
@@ -337,6 +357,8 @@ const ShapeForm = (() => {
         const line = { x1: tidy(cx - x), y1: tidy(cy - y), x2: tidy(cx + x), y2: tidy(cy + y) };
         return make('line', { ...line }, 0);
       }
+      case 'path': // Drawn where it should be.
+        return make('path', { d: values.d }, 0);
       case 'polygon':
       case 'star': {
         const inner = type === 'star' ? (values.r * values.inner) / 100 : null;
@@ -345,9 +367,10 @@ const ShapeForm = (() => {
         return rotate ? { ...upright, ...change(upright, 'rotate', rotate) } : upright;
       }
       default: {
-        const { content, fontFamily, fontSize, fontWeight } = values;
+        const { content, fontFamily, fontSize, fontWeight, anchor, letterSpacing, lineHeight } = values;
         // Letters reach up from the line they stand on by about 0.7 of the size.
-        return make('text', { x: cx, y: tidy(cy + 0.35 * fontSize), content, fontFamily, fontSize, fontWeight, anchor: 'middle' });
+        const below = ((content.split('\n').length - 1) * lineHeight * fontSize) / 2;
+        return make('text', { x: cx, y: tidy(cy + 0.35 * fontSize - below), content, fontFamily, fontSize, fontWeight, anchor, letterSpacing, lineHeight });
       }
     }
   }
