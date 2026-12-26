@@ -214,6 +214,36 @@ test('gradients are changed on the bar and on the shape', async ({ page }) => {
     await expect(page.locator('[data-handle="se"]')).toBeVisible();
   });
 
+  await test.step('the handles that resize come back with a click on the shape or with another field', async () => {
+    const [center, corner] = [page.locator('[data-handle="center"]'), page.locator('[data-handle="se"]')];
+    const isOnGradient = async () => {
+      await expect(center).toBeVisible();
+      await expect(corner).toHaveCount(0);
+      await expect(button('Handles')).toHaveAttribute('aria-pressed', 'true');
+    };
+    const isOnShape = async () => {
+      await expect(corner).toBeVisible();
+      await expect(center).toHaveCount(0);
+      await expect(button('Handles')).toHaveAttribute('aria-pressed', 'false');
+    };
+    await button('Handles').click();
+    await field('Radius %').click();
+    await isOnGradient();
+    await page.mouse.click(...(await at(290, 150)));
+    await isOnShape();
+
+    await choose('Fill', 'Color');
+    await choose('Fill', 'Gradient');
+    await isOnGradient();
+    await drag(await handle('center'), await at(210, 180)); // Has the focus in the drawing.
+    await button('Fit').click();
+    await isOnGradient();
+    await field('Center X %').focus();
+    await isOnGradient();
+    await field('Width').focus();
+    await isOnShape();
+  });
+
   await test.step('the same gradient is there once, and an unused one goes', async () => {
     await button('Add another').click();
     await expect(chips).toHaveCount(2);

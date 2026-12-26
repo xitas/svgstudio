@@ -293,6 +293,7 @@ const ShapePanel = (() => {
       get isDrawing() {
         return type === 'path' && !editor.ids.length;
       },
+      isInField: (key, node) => fields.get(key)?.node.contains(node) ?? false,
       // The path that was drawn, with the look of the fields.
       addPath: (d, isSelecting) => addShape('path', { ...valuesFor('path'), d }, { isSelecting }),
       stopDrawing() {

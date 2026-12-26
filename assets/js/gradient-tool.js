@@ -58,7 +58,16 @@ const GradientTool = (() => {
       },
       press(point) {
         const handle = handleAt(point);
-        return handle ? { begin: () => dragging(point, handle) } : select.press(point, false);
+        if (handle) return { begin: () => dragging(point, handle) };
+        const gesture = select.press(point, false);
+        return {
+          ...gesture,
+          // A click on the shape brings back the handles that resize it.
+          tap() {
+            gesture.tap();
+            onLeave();
+          },
+        };
       },
       cursor: (point) => (handleAt(point) ? 'move' : ''),
       key(event, isOnStage) {
