@@ -78,7 +78,8 @@ const Dom = (() => {
     const focused = document.activeElement;
     const box = make('textarea', { class: 'sr-only' });
     box.value = text;
-    document.body.append(box);
+    // The rest of the page can't be focused while a dialog is open.
+    (document.querySelector('dialog[open]') ?? document.body).append(box);
     box.select();
     const copied = document.execCommand('copy');
     box.remove();
@@ -86,13 +87,20 @@ const Dom = (() => {
     return copied;
   }
 
-  function download(name, text, type) {
-    const url = URL.createObjectURL(new Blob([text], { type }));
+  // The content is a text or a blob.
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
     make('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000); // Some browsers read it late.
   }
 
+  const sizeText = (bytes) => {
+    if (bytes < 1000) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    return bytes < 1e6 ? `${(bytes / 1000).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+  };
+  const bytesOf = (text) => new TextEncoder().encode(text).length;
+
   const isTyping = (node) => node instanceof HTMLElement && node.matches('input:not([type="color"], [type="checkbox"], [type="radio"]), textarea');
 
-  return { $, make, button, svg, sync, announce, flash, copy, download, isTyping };
+  return { $, make, button, svg, sync, announce, flash, copy, download, sizeText, bytesOf, isTyping };
 })();

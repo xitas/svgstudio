@@ -74,7 +74,7 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
     await page.getByRole('button', { name: /^Canvas 480 × 360 · background transparent/ }).click();
     await page.getByLabel('Canvas width').fill('600');
     await pick(page.locator('#canvas-form').getByRole('radio', { name: 'Color' }));
-    await page.getByLabel('Background', { exact: true }).fill('white');
+    await page.getByRole('textbox', { name: 'Background', exact: true }).fill('white');
     await expect(page.getByRole('button', { name: /^Canvas 600 × 360 · background #ffffff/ })).toBeVisible();
     await expect(page.locator('.drawing')).toHaveAttribute('viewBox', '0 0 600 360');
     await expect(drawing('> rect').first()).toHaveAttribute('width', '600');
@@ -242,10 +242,10 @@ test('the code follows the drawing, and is copied and downloaded', async ({ page
   await expect(lit).toContainText('<rect');
 
   const download = async (name) => {
-    const [file] = await Promise.all([page.waitForEvent('download'), button(name).click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#code-panel').getByRole('button', { name }).click()]);
     return [file.suggestedFilename(), await fs.readFile(await file.path())];
   };
-  const [name, bytes] = await download('Export');
+  const [name, bytes] = await download('Download .svg');
   expect(name).toBe('Badge.svg');
   expect(String(bytes)).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="480" height="360" viewBox="0 0 480 360">\n {2}<circle [^]*<\/svg>\n$/);
   await expect(page.locator('#code-size')).toHaveText(`${bytes.length} bytes`);

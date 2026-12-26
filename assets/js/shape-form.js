@@ -63,6 +63,7 @@ const ShapeForm = (() => {
     gradientY: { label: 'Center Y %', min: -1000, max: 1000, factor: 100 },
     gradientR: { label: 'Radius %', min: 0.1, max: 1000, factor: 100 },
     gridSize: { label: 'Grid size', min: 0.1, max: 10_000 },
+    pictureWidth: { label: 'Width in pixels', min: 1, max: 16_384 },
     canvasWidth: { label: 'Canvas width', min: 1, max: 100_000 },
     canvasHeight: { label: 'Canvas height', min: 1, max: 100_000 },
   };
