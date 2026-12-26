@@ -259,6 +259,11 @@ main:focus {
   gap: 0.5rem;
 }
 
+.install-offer {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Where the header has no room for it, the ⋯ menu says it. */
 .pill {
   display: inline-flex;
@@ -486,6 +491,17 @@ button.menu-item:hover {
 }
 
 /* ===== Messages above the columns ===== */
+.update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.375rem 1.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -1938,6 +1954,13 @@ kbd {
 
 @media (min-width: 64rem) {
   .menu-note {
+    display: none;
+  }
+}
+
+/* The ⋯ menu has it too. */
+@media not all and (min-width: 72rem) {
+  .install-offer {
     display: none;
   }
 }

@@ -26,6 +26,7 @@ const FILES = {
   SvgGeom: 'svg-geom.js',
   SvgRead: 'svg-read.js',
   SvgWrite: 'svg-write.js',
+  SwCore: 'sw-core.js',
   Theme: 'theme.js',
   Work: 'work.js',
   Xml: 'xml.js',

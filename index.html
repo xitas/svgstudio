@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
+  <!-- Written by tools/sw-version.js. -->
+  <meta name="svgstudio-version" content="bd222a4285dc">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>SVGStudio</title>
@@ -28,13 +30,17 @@
         <!-- The mark of assets/icons/icon.svg. -->
         <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M10 19C10 11.5 22 20.5 22 13M7 19h6v6H7zM19 7h6v6h-6z" class="logo-lines"/></svg>
         <h1 class="site-title">SVGStudio</h1>
-        <span class="pill" title="Your drawings stay on this device."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Stays on this device</span>
+        <span class="pill" id="privacy-pill" title="Your drawings stay on this device."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Stays on this device</span>
         <div class="document">
           <input type="text" id="document-name" aria-label="Name of the drawing" title="Name of the drawing" maxlength="100" spellcheck="false" autocomplete="off">
           <span class="note not-phone" id="document-size"></span>
         </div>
       </div>
       <div class="header-actions">
+        <span class="install-offer" id="install-offer" hidden>
+          <button type="button" class="button ghost" id="install-header">Install app</button>
+          <button type="button" class="icon-button" id="install-dismiss" aria-label="Don’t offer to install again" title="Don’t offer to install again">×</button>
+        </span>
         <button type="button" class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4"/></svg></button>
         <button type="button" class="icon-button not-phone" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4"/></svg></button>
         <button type="button" class="button ghost not-phone" id="drawings"><span id="drawings-label">Drawings</span><span class="dot" id="unsaved" title="Unsaved changes" hidden><span class="sr-only">, unsaved changes</span></span></button>
@@ -69,19 +75,26 @@
             <label class="menu-item">Privacy note before sharing<input type="checkbox" id="menu-share-note"></label>
             <button type="button" id="menu-share" class="menu-item" aria-keyshortcuts="Alt+L">Copy share link<span class="menu-key" id="share-key" aria-hidden="true">Alt+L</span></button>
             <button type="button" id="menu-shortcuts" class="menu-item" aria-keyshortcuts="Shift+Slash">Keyboard shortcuts<span class="menu-key" aria-hidden="true">?</span></button>
+            <button type="button" id="menu-install" class="menu-item" hidden>Install app</button>
             <button type="button" id="new-drawing" class="menu-item">New drawing</button>
             <div id="new-confirm" class="confirm" role="alertdialog" aria-labelledby="new-confirm-text" hidden>
               <p id="new-confirm-text">Start with an empty drawing? Undo brings this one back until you close the page.</p>
               <button type="button" id="new-yes" class="button small">Start new</button>
               <button type="button" id="new-no" class="button small ghost">Keep</button>
             </div>
-            <p class="menu-note note">Your drawings stay on this device.</p>
+            <p class="menu-note note" id="menu-privacy">Your drawings stay on this device.</p>
           </div>
         </div>
       </div>
     </header>
 
     <main id="main" tabindex="-1">
+      <div class="update-bar" id="update-bar" role="status" hidden>
+        <span>A new version is ready</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="link" id="update-reload">Reload</button>
+        <span class="note" id="update-note"></span>
+      </div>
       <div class="notice" id="notice" role="alert" hidden>
         <span id="notice-text"></span>
         <button type="button" class="button small" id="notice-restore" hidden>Restore my previous work</button>
@@ -313,6 +326,7 @@
   <script src="assets/js/export-dialog.js"></script>
   <script src="assets/js/library-panel.js"></script>
   <script src="assets/js/shortcuts.js"></script>
+  <script src="assets/js/pwa.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

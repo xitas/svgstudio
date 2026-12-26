@@ -354,6 +354,8 @@ test('nothing in the header or above the preview overlaps', async ({ page }) => 
   await page.goto('');
   await parts(page).example();
   await page.getByRole('textbox', { name: 'Name of the drawing' }).fill('A badge with quite a long name for its size');
+  // With the offer to install, and the dot of unsaved changes.
+  await page.evaluate(() => (document.getElementById('install-offer').hidden = false));
   for (const width of [360, 641, 700, 768, 896, 1000, 1024, 1152, 1280]) {
     await page.setViewportSize({ width, height: 700 });
     const overlaps = await page.evaluate(() => {

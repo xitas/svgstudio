@@ -412,6 +412,12 @@ const LibraryPanel = (() => {
       say(`Imported ${count} ${count === 1 ? 'drawing' : 'drawings'}${renamed ? `, ${renamed} with a new name as the old one was taken` : ''}.`);
     });
 
+    // Opens the dialog with what came of importing a file.
+    async function openFile(file) {
+      open();
+      await importAll(file);
+    }
+
     // ===== The dialog =====
 
     function open() {
@@ -451,7 +457,7 @@ const LibraryPanel = (() => {
 
     dialog.addEventListener('close', onBusy);
 
-    return { open, save, check, changed, isChanged, isBusy };
+    return { open, openFile, save, check, changed, isChanged, isBusy };
   }
 
   return { create };

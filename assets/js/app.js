@@ -685,9 +685,40 @@
     $('stage').focus();
   }
 
+  // Files opened with the installed app. A drawing takes the place of the open one,
+  // which can be restored, and a file with several goes to the saved drawings.
+  async function openLaunched([file]) {
+    if (!file) {
+      notify('The file can’t be opened.');
+      return;
+    }
+    document.querySelector('dialog[open]')?.close();
+    askToReplace(null);
+    code.apply();
+    if (!/\.json$/i.test(file.name)) {
+      importFile(file, { isLaunched: true });
+      return;
+    }
+    const text = file.size > Library.MAX_FILE ? null : await file.text().catch(() => null);
+    let doc = null;
+    try {
+      if (text !== null) doc = SvgWrite.fromProject(text);
+    } catch (error) {
+      if (!(error instanceof SvgDoc.DocError)) throw error;
+    }
+    if (doc) openInstead({ doc, name: nameOfFile(file) });
+    else drawings.openFile(file); // It says what is wrong with any other file.
+  }
+
   const nameOfFile = ({ name }) => name.replace(/\.(svg|json)$/i, '').slice(0, 100).trim() || Editor.UNTITLED;
 
-  async function importFile(file) {
+  function openInstead({ doc, name, summary = '' }) {
+    keepPrevious();
+    editor.replace(doc, name);
+    showOpened(`“${name}” opened. ${summary}`.trim());
+  }
+
+  async function importFile(file, { isLaunched = false } = {}) {
     const turn = ++importCount;
     askToReplace(null);
     notify('');
@@ -703,7 +734,8 @@
       return;
     }
     const next = { doc, summary, name: nameOfFile(file) };
-    if (editor.doc.children.length) askToReplace(next);
+    if (isLaunched) openInstead(next);
+    else if (editor.doc.children.length) askToReplace(next);
     else useImported(next);
   }
 
@@ -828,4 +860,31 @@
   isStarted = true;
   openShared();
   window.addEventListener('hashchange', openShared);
+  pwa = Pwa.create(
+    {
+      updateBar: $('update-bar'),
+      updateNote: $('update-note'),
+      updateReload: $('update-reload'),
+      installOffer: $('install-offer'),
+      installHeader: $('install-header'),
+      installDismiss: $('install-dismiss'),
+      installItem: $('menu-install'),
+    },
+    {
+      isBusy: () => drawings.isBusy() || exporting.isBusy() || code.isEditing() || importsRunning > 0 || Boolean(waiting),
+      getLoss: () => (hasSaveProblem ? 'This drawing can’t be saved on this device, so export it first.' : ''),
+      onOffline() {
+        $('privacy-pill').title = $('menu-privacy').textContent = 'Your drawings stay on this device. Works offline.';
+      },
+      onInstall() {
+        openMenu(false);
+        $('more').focus();
+      },
+      onDismiss() {
+        Dom.announce('Install app is still in the ⋯ menu.');
+        $('more').focus();
+      },
+      onFiles: openLaunched,
+    },
+  );
 })();
