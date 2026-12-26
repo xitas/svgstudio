@@ -201,7 +201,8 @@ main:focus {
   cursor: pointer;
 }
 
-.check input {
+.check input,
+.menu-item input {
   width: 1.125rem;
   height: 1.125rem;
   margin: 0;
@@ -555,6 +556,28 @@ button.menu-item:hover {
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.75rem 1.25rem 1.25rem;
+}
+
+#share-skip-line {
+  align-self: flex-start;
+  margin: 0.75rem 1.25rem 0;
+}
+
+/* Says that something is done, for a moment. */
+.toast {
+  position: fixed;
+  top: 7.5rem;
+  left: 50%;
+  z-index: 9; /* Below the menus. */
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border-radius: 0.5rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .dialog-status {

@@ -64,6 +64,7 @@
                     <option value="true">Pretty</option><option value="false">Minified</option>
                   </select>
                 </label>
+            <label class="menu-item">Privacy note before sharing<input type="checkbox" id="menu-share-note"></label>
             <button type="button" id="menu-share" class="menu-item" aria-keyshortcuts="Alt+L">Copy share link<span class="menu-key" id="share-key" aria-hidden="true">Alt+L</span></button>
             <button type="button" id="menu-shortcuts" class="menu-item" aria-keyshortcuts="Shift+Slash">Keyboard shortcuts<span class="menu-key" aria-hidden="true">?</span></button>
             <button type="button" id="new-drawing" class="menu-item">New drawing</button>
@@ -180,6 +181,7 @@
 
     <div class="menu chip-menu" id="chip-menu" role="menu" hidden></div>
     <p class="sr-only" id="announce" aria-live="polite"></p>
+    <p class="toast" id="toast" aria-hidden="true" hidden></p>
 
     <dialog class="dialog" id="export-dialog" aria-labelledby="export-title">
       <div class="dialog-head">
@@ -258,6 +260,7 @@
         <button type="button" class="button small ghost" data-close>Close</button>
       </div>
       <p id="share-note"></p>
+      <label class="check" id="share-skip-line"><input type="checkbox" id="share-skip">Don’t show this again</label>
       <div class="dialog-buttons">
         <button type="button" class="button primary" id="share-copy">Copy link</button>
         <button type="button" class="button primary" id="share-download" hidden>Download .svg</button>

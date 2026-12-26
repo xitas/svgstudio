@@ -209,6 +209,17 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
     await give(file.bytes);
     await expect(said).toHaveText('Imported 2 drawings.');
     await expect(names).toHaveCount(2);
+    // Pictures are only drawn for the rows that are in view.
+    const many = JSON.parse(file.bytes);
+    many.drawings = Array.from({ length: 40 }, (_, i) => ({ ...many.drawings[0], name: `Copy ${i}` }));
+    await give(JSON.stringify(many));
+    await expect(names).toHaveCount(42);
+    const picture = (row) => row.locator('.library-picture');
+    const rows = other.locator('.library-row');
+    await expect(picture(rows.first())).toHaveAttribute('src', /^blob:/);
+    expect(await picture(rows.nth(39)).getAttribute('src')).toBeNull();
+    await rows.nth(39).scrollIntoViewIfNeeded();
+    await expect(picture(rows.nth(39))).toHaveAttribute('src', /^blob:/);
     await names.filter({ hasText: 'First' }).click();
     await expect(parts(other).chips).toHaveCount(5);
     await context.close();
@@ -289,6 +300,36 @@ test('a share link opens in another browser and gives the previous work back', a
   const link = await copied(page);
   expect(link.startsWith(`${baseURL}#s1=`)).toBe(true);
   await page.keyboard.press('Escape');
+
+  await test.step('the note can be turned off, and on again in the menu', async () => {
+    const toast = page.locator('#toast');
+    await page.keyboard.press('Alt+KeyL');
+    await page.getByLabel('Don’t show this again').check();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(parts(page).chips).toHaveCount(5);
+    await page.keyboard.press('Alt+KeyL');
+    await expect(toast).toHaveText('Link copied');
+    await expect(box).toBeHidden();
+    expect(await copied(page)).toBe(link);
+    await expect(toast).toBeHidden();
+
+    // Where the browser refuses to copy, the button is still there.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error('No'));
+      document.execCommand = () => false;
+    });
+    await page.keyboard.press('Alt+KeyL');
+    await expect(box).toContainText('The link isn’t copied yet');
+    await page.keyboard.press('Escape');
+
+    await parts(page).button('More actions').click();
+    await page.getByLabel('Privacy note before sharing').check();
+    await page.locator('#menu-share').click();
+    await expect(box).toContainText('Anyone with this link');
+    await expect(page.getByLabel('Don’t show this again')).not.toBeChecked();
+    await page.keyboard.press('Escape');
+  });
 
   await test.step('it opens in place of other work, which can be restored', async () => {
     const theirs = await browser.newContext({ baseURL });

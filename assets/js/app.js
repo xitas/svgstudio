@@ -459,6 +459,7 @@ const App = (() => {
   // ===== The ⋯ menu =====
 
   function openMenu(isOpen) {
+    if (isOpen) showShareNote();
     $('more-menu').hidden = !isOpen;
     $('more').setAttribute('aria-expanded', String(isOpen));
     $('new-confirm').hidden = true;
@@ -576,20 +577,43 @@ const App = (() => {
 
   let shareLink = null;
 
-  // Says what the link has before it is copied. The link is made first, since a
-  // page may copy only right after a click.
+  // Whether the privacy note comes before the link is copied. Read each time, as
+  // another tab may have changed it.
+  const hasShareNote = () => Settings.get('share-note', true) !== false;
+  function showShareNote() {
+    $('menu-share-note').checked = hasShareNote();
+    $('share-skip').checked = !hasShareNote();
+  }
+  $('menu-share-note').addEventListener('change', ({ target }) => Settings.set('share-note', target.checked));
+  $('share-skip').addEventListener('change', ({ target }) => Settings.set('share-note', !target.checked));
+
+  // Says what the link has before it is copied, or copies it at once when that
+  // note is turned off. The link is made before the dialog opens, since a page may
+  // copy only right after a click. A browser that finds the key or the menu too
+  // long ago gets the dialog, with its button.
   async function openShare() {
     code.apply();
     shareLink = await Share.create(window.location.href, { name: editor.name, doc: editor.doc });
+    const isNoteOff = shareLink && !hasShareNote();
+    if (isNoteOff && (await Dom.copy(shareLink))) {
+      Dom.toast('Link copied');
+      return;
+    }
+    showShareNote();
+    $('share-skip-line').hidden = !shareLink;
     $('share-copy').hidden = !shareLink;
     $('share-download').hidden = Boolean(shareLink);
     $('share-note').textContent = shareLink
-      ? 'Anyone with this link can see the whole drawing, with its hidden shapes and all names. It isn’t stored anywhere: everything is inside the link, after the #, which browsers never send to a server.'
+      ? `${isNoteOff ? 'The link isn’t copied yet: press “Copy link”. ' : ''}Anyone with this link can see the whole drawing, with its hidden shapes and all names. It isn’t stored anywhere: everything is inside the link, after the #, which browsers never send to a server.`
       : 'This drawing is too long for a link. Download it as an SVG file and send that instead.';
     if (!$('share-dialog').open) $('share-dialog').showModal();
     $(shareLink ? 'share-copy' : 'share-download').focus();
   }
-  $('menu-share').addEventListener('click', openDialog(openShare));
+  $('menu-share').addEventListener('click', async () => {
+    openMenu(false);
+    await openShare();
+    if (!$('share-dialog').open) $('more').focus();
+  });
   $('share-copy').addEventListener('click', async ({ currentTarget }) => {
     Dom.flash(currentTarget, (await Dom.copy(shareLink)) ? 'Copied' : 'Copying failed');
   });

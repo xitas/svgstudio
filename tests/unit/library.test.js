@@ -41,6 +41,17 @@ test('saves, renames, copies and deletes drawings', () => {
   assert.deepEqual(Library.search(library.list(), ' 2 SUN').map(({ name }) => name), ['Sun (2)']);
 });
 
+test('stores nothing beside the drawing itself, such as pictures', () => {
+  const { library, storage } = start();
+  const { entry } = library.add('Badge', BADGE);
+  library.save(entry.id, 1, 'Badge', BADGE);
+  library.duplicate(entry.id);
+  const { drawings } = JSON.parse(storage.getItem(Library.KEY));
+  for (const saved of drawings) assert.deepEqual(Object.keys(saved).sort(), ['created', 'id', 'name', 'project', 'rev', 'updated']);
+  // So that 500 small drawings take less than half of 5 MB.
+  assert.ok(JSON.stringify(drawings[0]).length < 5000);
+});
+
 test('never saves over what another page saved', () => {
   const { library, open } = start();
   const other = open();

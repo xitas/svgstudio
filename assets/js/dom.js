@@ -5,6 +5,7 @@ const Dom = (() => {
   const SVG = 'http://www.w3.org/2000/svg';
   const XML = 'http://www.w3.org/XML/1998/namespace';
   const FLASH_MS = 1500;
+  const TOAST_MS = 2500;
 
   const $ = (id) => document.getElementById(id);
 
@@ -68,6 +69,16 @@ const Dom = (() => {
     }, FLASH_MS);
   }
 
+  // The same for something without a button that is in view.
+  function toast(said) {
+    announce(said);
+    const node = $('toast');
+    node.textContent = said;
+    node.hidden = false;
+    clearTimeout(Number(node.dataset.timer));
+    node.dataset.timer = setTimeout(() => (node.hidden = true), TOAST_MS);
+  }
+
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -102,5 +113,5 @@ const Dom = (() => {
 
   const isTyping = (node) => node instanceof HTMLElement && node.matches('input:not([type="color"], [type="checkbox"], [type="radio"]), textarea');
 
-  return { $, make, button, svg, sync, announce, flash, copy, download, sizeText, bytesOf, isTyping };
+  return { $, make, button, svg, sync, announce, flash, toast, copy, download, sizeText, bytesOf, isTyping };
 })();

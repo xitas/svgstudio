@@ -125,6 +125,15 @@ async function main() {
         });
         await saveDialog('share', fromMenu('#menu-share'));
         await saveDialog('shortcuts', fromMenu('#menu-shortcuts'));
+        await saveDialog('menu-share', () => more.click());
+        const switchNote = async () => {
+          await more.click();
+          await page.getByLabel('Privacy note before sharing').click();
+          await more.click();
+        };
+        await switchNote();
+        await saveDialog('share-copied', fromMenu('#menu-share'));
+        await switchNote();
         if (isPhone) await tab('Code');
         await page.getByRole('button', { name: 'Edit', exact: true }).click();
         const text = page.locator('#code-text');
