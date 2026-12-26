@@ -122,6 +122,7 @@ test('exports everything that can be read, and imports it again', async () => {
   const { parts, count, left } = await library.exportFile();
   const text = parts.join('');
   assert.deepEqual([count, left], [2, 0]);
+  assert.match(text, /^\{"type":"library","app":"SVGStudio","version":2,"drawings":\[/);
   assert.doesNotMatch(text, /"rev"|"id1"|"size"/);
   const { library: other } = start();
   await other.add('Badge', PAGE);
@@ -200,7 +201,7 @@ test('refuses a file with any mistake, as a whole', async () => {
   const deep = `{"app":"SVGStudio","version":1,"drawings":[${'['.repeat(200_000)}${']'.repeat(200_000)}]}`;
   for (const [name, given] of Object.entries({
     'not JSON': '{', deep, null: null, list: [], 'a project': good.project, 'another app': { ...file(good), app: 'RegexLab' }, 'no list': { ...file(), drawings: {} },
-    newer: { ...file(good), version: 2 }, 'version text': { ...file(good), version: '1' }, 'extra part': { ...file(good), extra: 1 },
+    newer: { ...file(good), type: 'library', version: 3 }, 'no type': { ...file(good), version: 2 }, 'another type': { ...file(good), type: 'project', version: 2 }, 'a type too early': { ...file(good), type: 'library' }, 'version text': { ...file(good), version: '1' }, 'extra part': { ...file(good), extra: 1 },
     'too many': file(...Array(2001).fill(good)),
     'not an object': file(good, null), 'extra field': file(good, { ...good, id: 'x' }), 'no date': file(good, { ...good, created: undefined }), 'bad date': file({ ...good, updated: '2026-13-01T00:00:00Z' }),
     'blank name': file({ ...good, name: ' ' }), 'long name': file({ ...good, name: 'a'.repeat(101) }), 'name number': file({ ...good, name: 1 }),
@@ -214,6 +215,7 @@ test('refuses a file with any mistake, as a whole', async () => {
     assert.ok(result.error, name);
     assert.equal(control.databases.size, 0, name);
   }
+  for (const given of [good.project, { type: 'project', ...good.project }]) assert.match(Library.parseFile(JSON.stringify(given)).error, /a single drawing/);
   assert.match(Library.parseFile(JSON.stringify(file(good, withRect({ width: -1 })))).error, /drawing 2 in the file is not valid \(rect: width/);
 });
 
@@ -233,4 +235,18 @@ test('holds 2,000 drawings and 200 MB', async () => {
   // What doesn't take more room is still possible.
   assert.equal((await library.rename(list[0].id, 'C')).entry.name, 'C');
   assert.ok(Library.MAX_FILE > Library.MAX_SIZE + 2000 * 300);
+});
+
+test('warns only when the browser refused to keep the drawings and has little room', () => {
+  const [MB, GB] = [1e6, 1e9];
+  for (const [isRefused, free, quota, expected] of [
+    [true, 49 * MB, 100 * MB, true], // Less than 50 MB.
+    [true, 50 * MB, 100 * MB, false],
+    [true, 0.9 * GB, 10 * GB, true], // Less than a tenth.
+    [true, 1 * GB, 10 * GB, false],
+    [false, 49 * MB, 100 * MB, false],
+    [false, 0, 10 * GB, false],
+  ]) {
+    assert.equal(Library.isAtRisk({ isRefused, free, quota }), expected, `${isRefused} ${free} ${quota}`);
+  }
 });

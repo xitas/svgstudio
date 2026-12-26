@@ -35,7 +35,7 @@ test('its icons exist in the sizes it says', () => {
 });
 
 test('it opens drawings, and files with drawings', () => {
-  assert.deepEqual(manifest.file_handlers, [{ action: './', accept: { 'image/svg+xml': ['.svg'], 'application/json': ['.json'] } }]);
+  assert.deepEqual(manifest.file_handlers, [{ action: './', accept: { 'image/svg+xml': ['.svg'], 'application/x-svgstudio+json': ['.svgstudio'] } }]);
 });
 
 test('the page links it only from a script, so not when opened from disk', () => {

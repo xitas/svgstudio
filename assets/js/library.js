@@ -13,17 +13,20 @@ const Library = (() => {
   const UNREADABLE = 'unreadable';
   const OLD_KEY = 'svgstudio.drawings'; // In localStorage, where they were at first.
   const APP = 'SVGStudio';
-  const VERSION = 1;
+  const TYPE = 'library';
+  const VERSION = 2; // Of exported files. Version 1 had no type, and .json as its extension.
   const MAX_DRAWINGS = 2000;
   const MAX_SIZE = 200_000_000; // Bytes of all drawings.
   const MAX_FILE = 210_000_000; // So that a file with all of them can be imported.
   const MAX_NAME = 100;
+  const LOW_SPACE = 50_000_000;
 
   const FULL = 'This browser has no more room for drawings, so nothing was changed. Delete some, or export them first.';
   const BLOCKED = 'This browser doesn’t let the app store drawings, so nothing was changed. Export them to keep them.';
   const TOO_MANY = `There can be at most ${MAX_DRAWINGS.toLocaleString('en')} saved drawings.`;
   const TOO_BIG = `The saved drawings can take at most ${MAX_SIZE / 1e6} MB together.`;
   const FILE_TOO_BIG = `The file is over the ${MAX_FILE / 1e6} MB limit.`;
+  const ONE_DRAWING = 'This file has a single drawing. Open it with “Import SVG” at the top of the page.';
   const NOT_A_FILE = 'This is not a file with exported drawings.';
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -72,9 +75,11 @@ const Library = (() => {
     } catch {
       return { error: NOT_A_FILE };
     }
+    if (isObject(file) && file.app === APP && Object.hasOwn(file, 'document')) return { error: ONE_DRAWING };
     if (!isObject(file) || file.app !== APP || !Array.isArray(file.drawings)) return { error: NOT_A_FILE };
     if (Number.isInteger(file.version) && file.version > VERSION) return { error: 'This file was made by a newer version of SVGStudio.' };
-    if (file.version !== VERSION || !hasOnly(file, ['app', 'version', 'drawings'])) return { error: 'This file is damaged, so nothing was imported.' };
+    const isRight = file.version === 1 ? hasOnly(file, ['app', 'version', 'drawings']) : file.version === VERSION && file.type === TYPE && hasOnly(file, ['type', 'app', 'version', 'drawings']);
+    if (!isRight) return { error: 'This file is damaged, so nothing was imported.' };
     if (file.drawings.length > MAX_DRAWINGS) return { error: TOO_MANY };
     const entries = [];
     for (const [i, given] of file.drawings.entries()) {
@@ -307,10 +312,14 @@ const Library = (() => {
           else parts.push(`${parts.length ? ',' : ''}{"name":${JSON.stringify(entry.name)},"project":${textOf(doc)},"created":"${entry.created}","updated":"${entry.updated}"}`);
         }
         const count = parts.length;
-        return { parts: [`{"app":"${APP}","version":${VERSION},"drawings":[`, ...parts, ']}\n'], count, left };
+        return { parts: [`{"type":"${TYPE}","app":"${APP}","version":${VERSION},"drawings":[`, ...parts, ']}\n'], count, left };
       },
     };
   }
+
+  // Whether the browser may really delete the drawings: it was asked to keep them
+  // and refused, and there is little room left for it, in bytes.
+  const isAtRisk = ({ isRefused, free, quota }) => isRefused && (free < LOW_SPACE || free < quota / 10);
 
   // The drawings whose name has every word of the query.
   function search(entries, query) {
@@ -326,5 +335,5 @@ const Library = (() => {
     return saved.rev === known.rev ? 'nothing' : 'conflict';
   }
 
-  return { OLD_KEY, MAX_FILE, MAX_SIZE, MAX_DRAWINGS, MAX_NAME, FULL, BLOCKED, TOO_BIG, FILE_TOO_BIG, isName, docOf, parseFile, create, search, compare };
+  return { OLD_KEY, MAX_FILE, MAX_SIZE, MAX_DRAWINGS, MAX_NAME, FULL, BLOCKED, TOO_BIG, FILE_TOO_BIG, isName, docOf, parseFile, create, search, compare, isAtRisk };
 })();

@@ -34,7 +34,7 @@
       "action": "./",
       "accept": {
         "image/svg+xml": [".svg"],
-        "application/json": [".json"]
+        "application/x-svgstudio+json": [".svgstudio"]
       }
     }
   ]

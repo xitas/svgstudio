@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
   <!-- Written by tools/sw-version.js. -->
-  <meta name="svgstudio-version" content="bd222a4285dc">
+  <meta name="svgstudio-version" content="751f9d67be81">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>SVGStudio</title>
@@ -46,7 +46,7 @@
         <button type="button" class="button ghost not-phone" id="drawings"><span id="drawings-label">Drawings</span><span class="dot" id="unsaved" title="Unsaved changes" hidden><span class="sr-only">, unsaved changes</span></span></button>
         <button type="button" class="button ghost not-phone" id="import">Import SVG</button>
         <button type="button" class="button primary" id="export" aria-haspopup="dialog" title="Download or copy the drawing as SVG or PNG">Export</button>
-        <input type="file" id="import-file" accept=".svg,image/svg+xml" aria-label="SVG file to import" tabindex="-1" hidden>
+        <input type="file" id="import-file" accept=".svg,image/svg+xml,.svgstudio,.json" aria-label="File to import" tabindex="-1" hidden>
         <div class="more" id="more-holder">
           <button type="button" id="more" class="icon-button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="more-menu">⋯<span class="dot phone-only" id="unsaved-phone" hidden></span></button>
           <div id="more-menu" class="menu" hidden>
@@ -263,10 +263,14 @@
       <input type="search" id="library-search" aria-label="Search the saved drawings" placeholder="Search" autocomplete="off" spellcheck="false">
       <ul class="library-list" id="library-list" aria-label="Saved drawings"></ul>
       <div class="dialog-buttons">
-        <button type="button" class="button" id="library-export">Export all</button>
+        <div class="library-keep">
+          <p class="note" id="library-note"></p>
+          <button type="button" class="button" id="library-export">Export all</button>
+        </div>
         <button type="button" class="button" id="library-import">Import</button>
-        <p class="note" id="library-space"></p>
-        <input type="file" id="library-file" accept=".json,application/json" aria-label="File with drawings" tabindex="-1" hidden>
+        <span class="note" id="library-space"></span>
+        <!-- Any file can be chosen, as phones may not know the extension .svgstudio. -->
+        <input type="file" id="library-file" aria-label="File with drawings" tabindex="-1" hidden>
       </div>
     </dialog>
 

@@ -137,7 +137,9 @@ function sampleProject() {
 
 test('a project file keeps everything', () => {
   const doc = sampleProject();
-  assert.deepEqual(SvgWrite.fromProject(SvgWrite.toProject(doc)), doc);
+  const text = SvgWrite.toProject(doc);
+  assert.match(text, /^\{"type":"project","app":"SVGStudio","version":2,"document":/);
+  for (const file of [text, `\ufeff${text}`, JSON.stringify(SvgWrite.projectOf(doc))]) assert.deepEqual(SvgWrite.fromProject(file), doc);
 });
 
 test('opens project files from before texts had lines', () => {
@@ -159,6 +161,8 @@ test('refuses project files that are not exactly right', () => {
   assert.doesNotThrow(load(() => {}));
   for (const [change, reason] of [
     [(p) => (p.app = 'Other'), /not a project file/],
+    [(p) => (p.type = 'library'), /not a project file/],
+    [(p) => (p.type = null), /not a project file/],
     [(p) => (p.version = 3), /newer version/],
     [(p) => (p.version = 0), /damaged/],
     [(p) => (p.extra = 1), /damaged/],

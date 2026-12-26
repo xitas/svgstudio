@@ -302,6 +302,32 @@ test('imports, saves on the device and starts anew', async ({ page }) => {
   await button('Replace').click();
   await expect(chips).toHaveCount(2);
 
+  await test.step('takes files of the app, also older ones, from the button and dropped', async () => {
+    const project = await page.evaluate(() => JSON.parse(SvgWrite.toProject(Example.create())));
+    const { type, ...older } = project;
+    expect(type).toBe('project');
+    for (const [name, content] of [['new.svgstudio', project], ['old.json', older]]) {
+      await importFile(name, JSON.stringify(content));
+      await expect(page.getByRole('alertdialog')).toContainText(/Replace this drawing with “(new|old)”\?/);
+      await button('Replace').click();
+      await expect(chips).toHaveCount(5);
+      await button('Undo').click();
+      await expect(chips).toHaveCount(2);
+    }
+    await importFile('bad.svgstudio', JSON.stringify({ ...project, version: 99 }));
+    await expect(notice).toContainText('“bad.svgstudio” wasn’t imported. This project was made with a newer version');
+    // One from before with several drawings, dropped on the preview.
+    const date = '2026-01-02T03:04:05.678Z';
+    await page.evaluate((text) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([text], 'all.json'));
+      document.getElementById('stage').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    }, JSON.stringify({ app: 'SVGStudio', version: 1, drawings: [{ name: 'One', project: older, created: date, updated: date }] }));
+    await expect(page.locator('#library-status')).toHaveText('Imported 1 drawing.');
+    await page.keyboard.press('Escape');
+    await expect(chips).toHaveCount(2);
+  });
+
   await test.step('a reload brings the drawing back, also right after a change', async () => {
     await chip('Rectangle').click();
     await field('Width').fill('33');

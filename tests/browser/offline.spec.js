@@ -230,14 +230,14 @@ served('offers to install, and opens files as an app', async ({ page }) => {
   await launch('broken.svg', '<svg');
   await expect(notice).toContainText('“broken.svg” wasn’t imported.');
   await expect(chips).toHaveCount(5);
-  await launch('project.json', JSON.stringify(BADGE));
+  await launch('project.svgstudio', JSON.stringify({ type: 'project', ...BADGE }));
   await expect(notice).toHaveText('“project” opened.');
-  await launch('all.json', JSON.stringify({ app: 'SVGStudio', version: 1, drawings: [{ name: 'One', project: BADGE, created: DATE, updated: DATE }] }));
+  await launch('all.svgstudio', JSON.stringify({ type: 'library', app: 'SVGStudio', version: 2, drawings: [{ name: 'One', project: BADGE, created: DATE, updated: DATE }] }));
   await expect(page.locator('#library-status')).toHaveText('Imported 1 drawing.');
   await expect(names(page)).toHaveText(['One']);
-  await expect(page.locator('#library-space')).toHaveText(/^2\.\d KB used, [\d.]+ MB free\./);
+  await expect(page.locator('#library-space')).toHaveText(/^2\.\d KB used, [\d.]+ MB free$/);
   await page.keyboard.press('Escape');
-  await launch('other.json', '{}');
+  await launch('other.svgstudio', '{}');
   await expect(page.locator('#library-status')).toHaveText('This is not a file with exported drawings.');
 });
 

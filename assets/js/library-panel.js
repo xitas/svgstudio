@@ -9,9 +9,11 @@
 // same as the saved one, so that undoing every change means nothing is unsaved.
 const LibraryPanel = (() => {
   const { $, make, button } = Dom;
-  const FILE_NAME = 'svgstudio-drawings.json';
+  const FILE_NAME = 'drawings.svgstudio';
   const THUMBNAIL = 112; // Pixels on its longer side, for sharp screens.
   const CHANGED_KEY = 'svgstudio.library-changed';
+  const SAVED_HERE = 'Saved in this browser. Export your drawings now and then to keep a copy of your own.';
+  const AT_RISK = 'When the device runs out of space, the browser may delete them. Export your drawings to keep a copy of your own.';
   const DAMAGED = 'This drawing can’t be read. It stays saved as it is.';
 
   // Hooks:
@@ -373,22 +375,25 @@ const LibraryPanel = (() => {
     async function showSpace() {
       const used = library.size();
       let left = Library.MAX_SIZE - used;
-      let isKept = false;
+      let isAtRisk = false;
       try {
         const { usage, quota } = await navigator.storage.estimate();
-        left = Math.min(left, quota - usage);
-        isKept = await navigator.storage.persisted();
+        const free = quota - usage;
+        left = Math.min(left, free);
+        const isRefused = Settings.get('persist') === 'refused' && !(await navigator.storage.persisted());
+        isAtRisk = Library.isAtRisk({ isRefused, free, quota });
       } catch {
         // Not every browser tells, and none for a page from disk.
       }
-      $('library-space').textContent = `${Dom.sizeText(used)} used, ${Dom.sizeText(Math.max(0, left))} free.${isKept ? ' Kept until you delete them.' : ' When the device runs out of space, the browser may delete them.'}`;
+      $('library-space').textContent = `${Dom.sizeText(used)} used, ${Dom.sizeText(Math.max(0, left))} free`;
+      $('library-note').textContent = isAtRisk ? AT_RISK : SAVED_HERE;
     }
 
     // ===== Files =====
 
     const exportAll = () => inTurn(async () => {
       const { parts, count, left } = await library.exportFile();
-      Dom.download(FILE_NAME, new Blob(parts), 'application/json');
+      Dom.download(FILE_NAME, new Blob(parts), 'application/x-svgstudio+json');
       say(`Exported ${count} ${count === 1 ? 'drawing' : 'drawings'} to ${FILE_NAME}.${left ? ` ${left} can’t be read and ${left === 1 ? 'is' : 'are'} not in it.` : ''}`);
     });
 

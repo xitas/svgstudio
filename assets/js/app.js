@@ -160,9 +160,9 @@
   // Asks the browser not to delete the drawings when the device runs out of space.
   // Some browsers ask the person, so only once, and when there is something to keep.
   function askToKeep() {
-    if (Settings.get('persist-asked') === true) return;
-    Settings.set('persist-asked', true);
-    navigator.storage?.persist?.().catch(() => {});
+    if (Settings.get('persist') !== null) return;
+    Settings.set('persist', 'asked');
+    navigator.storage?.persist?.().then((isKept) => Settings.set('persist', isKept ? 'kept' : 'refused'), () => {});
   }
 
   // ===== Settings =====
@@ -685,8 +685,7 @@
     $('stage').focus();
   }
 
-  // Files opened with the installed app. A drawing takes the place of the open one,
-  // which can be restored, and a file with several goes to the saved drawings.
+  // Files opened with the installed app.
   async function openLaunched([file]) {
     if (!file) {
       notify('The file can’t be opened.');
@@ -695,22 +694,10 @@
     document.querySelector('dialog[open]')?.close();
     askToReplace(null);
     code.apply();
-    if (!/\.json$/i.test(file.name)) {
-      importFile(file, { isLaunched: true });
-      return;
-    }
-    const text = file.size > Library.MAX_FILE ? null : await file.text().catch(() => null);
-    let doc = null;
-    try {
-      if (text !== null) doc = SvgWrite.fromProject(text);
-    } catch (error) {
-      if (!(error instanceof SvgDoc.DocError)) throw error;
-    }
-    if (doc) openInstead({ doc, name: nameOfFile(file) });
-    else drawings.openFile(file); // It says what is wrong with any other file.
+    importFile(file, { isLaunched: true });
   }
 
-  const nameOfFile = ({ name }) => name.replace(/\.(svg|json)$/i, '').slice(0, 100).trim() || Editor.UNTITLED;
+  const nameOfFile = ({ name }) => name.replace(/\.(svg|svgstudio|json)$/i, '').slice(0, 100).trim() || Editor.UNTITLED;
 
   function openInstead({ doc, name, summary = '' }) {
     keepPrevious();
@@ -718,17 +705,49 @@
     showOpened(`“${name}” opened. ${summary}`.trim());
   }
 
+  // What this app exports: .svgstudio, and .json before that. Returns { doc } or
+  // { error }, or null for a file with saved drawings, or anything else, which
+  // the library reads or refuses.
+  async function readOwnFile(file) {
+    const text = file.size > Library.MAX_FILE ? null : await file.text().catch(() => null);
+    let content = null;
+    try {
+      content = JSON.parse(text?.replace(/^\ufeff/, '') ?? 'null');
+    } catch {
+      // The library says so.
+    }
+    if (content?.document === undefined) return null;
+    try {
+      return { doc: SvgWrite.fromProject(text), summary: '' };
+    } catch (error) {
+      if (!(error instanceof SvgDoc.DocError)) throw error;
+      return { error: error.message };
+    }
+  }
+
+  async function readSvgFile(file) {
+    // Only the start of a file that is too large, which is enough to refuse it.
+    const text = await file.slice(0, SvgRead.MAX_BYTES + 1).text().catch(() => null);
+    return text === null ? { error: 'The file can’t be opened' } : SvgRead.read(text);
+  }
+
+  // A drawing takes the place of the open one, and a file with several goes to the
+  // saved drawings. One opened with the app doesn't ask: the open one can be
+  // restored.
   async function importFile(file, { isLaunched = false } = {}) {
     const turn = ++importCount;
     askToReplace(null);
     notify('');
-    // Only the start of a file that is too large, which is enough to refuse it.
     importsRunning++;
-    const text = await file.slice(0, SvgRead.MAX_BYTES + 1).text().catch(() => null);
+    const result = await (/\.(svgstudio|json)$/i.test(file.name) ? readOwnFile(file) : readSvgFile(file));
     importsRunning--;
     showBusy();
     if (turn !== importCount) return;
-    const { doc, summary, error } = text === null ? { error: 'The file can’t be opened' } : SvgRead.read(text);
+    if (!result) {
+      drawings.openFile(file);
+      return;
+    }
+    const { doc, summary, error } = result;
     if (error) {
       notify(`“${file.name}” wasn’t imported. ${error}`);
       return;

@@ -17,11 +17,13 @@ edited as code.
   follows, and a mistake is shown with its line.
 - Export as SVG or as PNG in any size, or copy the code, also ready for CSS.
 - Keep up to 2,000 named drawings in the browser, with search, and move them to
-  another browser as one file. Two open tabs don't overwrite each other's work.
+  another browser as one `.svgstudio` file. Two open tabs don't overwrite each other's work.
 - Share a drawing in a link that holds everything itself.
 - Keyboard shortcuts for most actions; press ? for the list.
 - Install it as an app and use it offline. On computers, Chrome and Edge can then
-  open SVG files with it.
+  open `.svg` and `.svgstudio` files with it. A `.svgstudio` file is JSON with the
+  app's own drawings; exports from before, with the extension `.json`, can still be
+  imported.
 - Import SVG files. Scripts and links to other sites are left out.
 - The drawing is saved in the browser and is there again the next time.
 

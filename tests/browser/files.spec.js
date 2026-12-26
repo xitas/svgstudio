@@ -203,13 +203,13 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
   await test.step('exports all to a file that another browser imports', async () => {
     await page.locator('#drawings').click();
     const file = await download(page, button('Export all'));
-    expect(file.name).toBe('svgstudio-drawings.json');
+    expect(file.name).toBe('drawings.svgstudio');
     const context = await browser.newContext({ baseURL });
     watch(context, baseURL, problems);
     const other = await context.newPage();
     await other.goto('');
     await other.locator('#drawings').click();
-    const give = (text) => other.locator('#library-file').setInputFiles({ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    const give = (text) => other.locator('#library-file').setInputFiles({ name: 'a.svgstudio', mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
     const [said, names] = [other.locator('#library-status'), other.locator('.library-name')];
     const hostile = JSON.parse(file.bytes);
     hostile.drawings[1].project.document.children[0].type = 'script';
@@ -233,6 +233,20 @@ test('keeps drawings: save, open, rename, delete, export and import', async ({ p
     await names.filter({ hasText: 'First' }).click();
     await expect(parts(other).chips).toHaveCount(5);
     await context.close();
+  });
+
+  await test.step('warns only when the browser may really delete them', async () => {
+    const note = page.locator('#library-note');
+    await expect(note).toHaveText('Saved in this browser. Export your drawings now and then to keep a copy of your own.');
+    await expect(page.locator('#library-space')).toHaveText(/ used, .* free$/);
+    await page.evaluate(() => {
+      localStorage.setItem('svgstudio.persist', '"refused"');
+      Object.defineProperty(navigator, 'storage', { value: { estimate: async () => ({ usage: 95e6, quota: 100e6 }), persisted: async () => false } });
+    });
+    await page.keyboard.press('Escape');
+    await page.locator('#drawings').click();
+    await expect(note).toHaveText(/^When the device runs out of space, the browser may delete them\./);
+    await expect(page.locator('#library-space')).toHaveText(/ used, 5\.0 MB free$/);
   });
 
   await test.step('says when the storage is full, and loses nothing', async () => {
