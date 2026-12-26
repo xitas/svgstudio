@@ -30,7 +30,7 @@ npx playwright install chromium firefox
 | --- | --- |
 | `npm run serve` | Serves the page at http://127.0.0.1:8517/svgstudio/ |
 | `npm test` | Unit tests |
-| `npm run test:slow` | Slower checks, with the real server |
+| `npm run test:slow` | Slower checks: random drawings, damaged files and the real server |
 | `npm run test:browser` | Browser tests in Chromium and Firefox |
 | `npm run test:browser:chromium` | Browser tests in Chromium only |
 | `npm run test:browser:firefox` | Browser tests in Firefox only |

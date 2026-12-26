@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+<svg
+   width="210mm"
+   height="297mm"
+   viewBox="0 0 210 297"
+   version="1.1"
+   id="svg5"
+   inkscape:version="1.2.2 (b0a8486541, 2022-12-01)"
+   sodipodi:docname="badge.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview id="namedview7" pagecolor="#ffffff" inkscape:pageopacity="0.0" />
+  <defs id="defs2">
+    <linearGradient inkscape:collect="always" id="linearGradient1">
+      <stop style="stop-color:#ff8800;stop-opacity:1;" offset="0" id="stop1" />
+      <stop style="stop-color:#ff8800;stop-opacity:0;" offset="1" id="stop2" />
+    </linearGradient>
+    <linearGradient inkscape:collect="always" xlink:href="#linearGradient1" id="linearGradient2"
+       x1="20" y1="40" x2="80" y2="40" gradientUnits="userSpaceOnUse" gradientTransform="translate(5,0)" />
+    <filter id="filter1"><feGaussianBlur stdDeviation="2" /></filter>
+  </defs>
+  <g inkscape:label="Layer 1" inkscape:groupmode="layer" id="layer1" transform="translate(10,20)">
+    <rect
+       style="fill:url(#linearGradient2);stroke:#000000;stroke-width:0.264583;stroke-linejoin:round;-inkscape-stroke:none"
+       id="rect1" width="60" height="30" x="20" y="25" ry="4" />
+    <path id="path1" inkscape:label="Star" sodipodi:type="star"
+       style="fill:none;stroke:#1a2b3c;stroke-width:.5;stroke-dasharray:1, .5"
+       d="m 100,50 10,20 c 1,2 3,4 5,6 z" transform="rotate(-30)" />
+    <text xml:space="preserve" style="font-size:10.5833px;line-height:1.25;font-family:sans-serif" x="30" y="90" id="text1"><tspan
+         sodipodi:role="line" id="tspan1" x="30" y="90">First line</tspan><tspan
+         sodipodi:role="line" id="tspan2" x="30" y="103.2">Second line</tspan></text>
+  </g>
+  <g inkscape:label="Hidden" id="layer2" style="display:none"><circle cx="5" cy="5" r="2" /></g>
+</svg>
