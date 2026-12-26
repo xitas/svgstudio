@@ -7,7 +7,11 @@ const ROOT = path.join(__dirname, '..', '..');
 
 // The file in assets/js that defines each global.
 const FILES = {
+  Editor: 'editor.js',
+  Example: 'example.js',
+  Moves: 'moves.js',
   Settings: 'settings.js',
+  ShapeForm: 'shape-form.js',
   SvgCss: 'svg-css.js',
   SvgDoc: 'svg-doc.js',
   SvgGeom: 'svg-geom.js',
@@ -29,6 +33,9 @@ function loadScripts(names, { window = {}, document = {} } = {}) {
 // The modules of the drawing, which need no page.
 const loadDrawing = () => loadScripts(['SvgGeom', 'SvgDoc', 'SvgWrite', 'Xml', 'SvgCss', 'SvgRead']);
 
+// Those and the state of the editor.
+const loadEditor = () => loadScripts(['SvgGeom', 'SvgDoc', 'SvgWrite', 'Xml', 'SvgCss', 'SvgRead', 'Moves', 'ShapeForm', 'Editor', 'Example']);
+
 function fakeStorage(initial = {}) {
   const items = new Map(Object.entries(initial));
   return {
@@ -39,4 +46,4 @@ function fakeStorage(initial = {}) {
   };
 }
 
-module.exports = { ROOT, loadScripts, loadDrawing, fakeStorage };
+module.exports = { ROOT, loadScripts, loadDrawing, loadEditor, fakeStorage };
