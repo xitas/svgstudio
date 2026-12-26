@@ -42,7 +42,7 @@ const SvgRead = (() => {
   // The style properties that are read, from attributes, style sheets and style
   // attributes.
   const STYLE_PROPERTIES = new Set([
-    'color', 'display', 'fill', 'fill-opacity', 'fill-rule', 'font-family', 'font-size', 'font-style', 'font-weight', 'opacity',
+    'color', 'display', 'fill', 'fill-opacity', 'fill-rule', 'font-family', 'font-size', 'font-style', 'font-weight', 'letter-spacing', 'opacity',
     'stop-color', 'stop-opacity', 'stroke', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
     'stroke-opacity', 'stroke-width', 'text-anchor', 'visibility',
   ]);
@@ -65,6 +65,7 @@ const SvgRead = (() => {
     fontWeight: 400,
     fontStyle: 'normal',
     anchor: 'start',
+    letterSpacing: 0,
     visible: true,
   };
 
@@ -409,6 +410,7 @@ const SvgRead = (() => {
         return weight >= 1 && weight <= 1000 ? Math.round(weight) : null;
       });
       set('text-anchor', 'anchor', oneOf('start', 'middle', 'end'));
+      set('letter-spacing', 'letterSpacing', (text) => (/^normal$/i.test(text) ? 0 : parseLength(text, { fontSize: style.fontSize })));
       set('visibility', 'visible', (text) => ({ visible: true, hidden: false, collapse: false })[text.toLowerCase()] ?? null);
       return style;
     }
@@ -495,7 +497,7 @@ const SvgRead = (() => {
     }
 
     // A text element, with its tspans flattened into it. A tspan with a place of
-    // its own, such as the next line, starts a new text.
+    // its own starts a new text, unless it is the next line of the same one.
     function readText(node, outerStyle, view, common) {
       const pieces = [];
       const place = { x: 0, y: 0 };
@@ -512,7 +514,9 @@ const SvgRead = (() => {
         if (!pieces.length || x !== null || y !== null || dy) {
           place.x = (x ?? place.x) + (dx ?? 0);
           place.y = (y ?? place.y) + (dy ?? 0);
-          pieces.push({ ...place, content: '', style, keeps });
+          // How many lines it goes down, if it does nothing else.
+          const [, gap = null] = (pieces.length && y === null && dx === null && place.x === pieces[0].x && attributes.get('dy')?.match(/^\s*(\d*\.?\d+)em\s*$/)) || [];
+          pieces.push({ ...place, content: '', style, keeps, gap: gap && Number(gap) });
         }
         for (const child of part.children) {
           if (typeof child === 'string') {
@@ -529,19 +533,20 @@ const SvgRead = (() => {
       };
       visit(node, outerStyle, common.keepsSpace, true);
 
-      return pieces.flatMap(({ x, y, content, style, keeps }) => {
-        const line = content.replace(/[\t\n]/g, ' ');
-        const shown = keeps ? line : line.replace(/ +/g, ' ').trim();
-        if (!shown.trim()) return [];
+      const lines = pieces.map((piece) => {
+        const line = piece.content.replace(/[\t\n]/g, ' ');
+        return { ...piece, content: piece.keeps ? line : line.replace(/ +/g, ' ').trim() };
+      });
+      return joinLines(lines.filter(({ content }) => content.trim())).flatMap(({ x, y, content: shown, style, lineHeight = 1.2 }) => {
         if (!isUsable(x) || !isUsable(y)) {
           skip(INVALID);
           return [];
         }
-        const { fontFamily, fontSize, fontWeight, fontStyle, anchor } = style;
+        const { fontFamily, fontSize, fontWeight, fontStyle, anchor, letterSpacing } = style;
         return [
           withMatrix(
             add('text', {
-              x, y, content: shown, fontFamily, fontSize, fontWeight, fontStyle, anchor,
+              x, y, content: shown, fontFamily, fontSize, fontWeight, fontStyle, anchor, letterSpacing, lineHeight,
               ...lookOf(style),
               name: common.name,
               opacity: common.opacity,
@@ -551,6 +556,26 @@ const SvgRead = (() => {
           ),
         ];
       });
+    }
+
+    // Lines that look the same, the same distance apart, become one text with
+    // several lines. Others stay as they are.
+    function joinLines(lines) {
+      if (lines.length < 2) return lines;
+      const [first, ...rest] = lines;
+      const look = JSON.stringify(first.style);
+      if (rest.some(({ gap, keeps, style }) => gap === null || keeps !== first.keeps || JSON.stringify(style) !== look)) return lines;
+      const round = (number) => Math.round(number * 1000) / 1000;
+      const least = Math.min(...rest.map(({ gap }) => gap));
+      if (least > 100) return lines;
+      // Some may have empty lines between them.
+      for (let empty = 1; empty <= 20; empty++) {
+        const lineHeight = round(least / empty);
+        const counts = rest.map(({ gap }) => (lineHeight ? Math.round(gap / lineHeight) : 1));
+        if (counts.some((count, i) => count > 1000 || round(count * lineHeight) !== round(rest[i].gap))) continue;
+        return [{ ...first, lineHeight, content: first.content + rest.map(({ content }, i) => '\n'.repeat(counts[i]) + content).join('') }];
+      }
+      return lines;
     }
 
     // What an <svg> or its viewBox measures, for percentages.

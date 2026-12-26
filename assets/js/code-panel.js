@@ -28,7 +28,8 @@ const CodePanel = (() => {
       const { pretty } = options();
       const parts = SvgWrite.toParts(editor.doc, options());
       code.classList.toggle('code-minified', !pretty);
-      const nodes = parts.map(({ text: part, id }, index) => {
+      const nodes = parts.map(({ text: part, ids }, index) => {
+        const id = ids[0] ?? null;
         const line = (lines[index] ??= { node: make('span', { class: 'code-line' }), text: null, id: null, isOn: false });
         if (line.text !== part) line.node.textContent = shorten(part);
         if (line.id !== id) {

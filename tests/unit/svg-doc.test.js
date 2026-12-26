@@ -55,7 +55,7 @@ test('makes every type of element with all its properties', () => {
     polyline: ['points'],
     polygon: ['points'],
     path: ['d'],
-    text: ['x', 'y', 'content', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'anchor'],
+    text: ['x', 'y', 'content', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'anchor', 'letterSpacing', 'lineHeight'],
   })) {
     assert.deepEqual(Object.keys(createElement(type)).sort(), ['id', 'type', ...own, ...look, ...common].sort(), type);
   }

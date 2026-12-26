@@ -170,7 +170,8 @@ test('the parts of the code know their shape', () => {
   const [rect, circle] = doc.children.map(({ id }) => id);
   const grouped = SvgDoc.group(doc, [rect]);
   const parts = SvgWrite.toParts(grouped.doc);
-  assert.deepEqual(parts.map(({ id }) => id), [null, ...Array(3).fill(grouped.ids[0]), circle, null]);
+  const [group] = grouped.ids;
+  assert.deepEqual(parts.map(({ ids }) => ids.join(' ')), ['', group, `${group} ${rect}`, group, circle, '']);
   for (const pretty of [true, false]) {
     assert.equal(SvgWrite.joinParts(SvgWrite.toParts(doc, { pretty }), { pretty }), SvgWrite.toSvg(doc, { pretty }));
   }

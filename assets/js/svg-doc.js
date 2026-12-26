@@ -254,6 +254,8 @@ const SvgDoc = (() => {
       fontWeight: [400, number(1, 1000)],
       fontStyle: ['normal', oneOf('normal', 'italic', 'oblique')],
       anchor: ['start', oneOf('start', 'middle', 'end')],
+      letterSpacing: [0, any],
+      lineHeight: [1.2, number(0, 100)], // Of the font size, between the lines of the content.
     }),
     group: COMMON,
   };
@@ -357,6 +359,20 @@ const SvgDoc = (() => {
   function find(doc, id) {
     for (const [element] of walk(doc.children)) if (element.id === id) return element;
     return null;
+  }
+
+  // The elements that lead to one, from the outermost group to itself. Empty
+  // when there is no such element.
+  function pathTo(doc, id) {
+    const visit = (children) => {
+      for (const element of children) {
+        if (element.id === id) return [element];
+        const inner = element.type === 'group' && visit(element.children);
+        if (inner) return [element, ...inner];
+      }
+      return null;
+    };
+    return visit(doc.children) ?? [];
   }
 
   // Counted as the elements of an SVG file, where the root, the definitions,
@@ -492,6 +508,22 @@ const SvgDoc = (() => {
     return { doc: checkGradients(next), ids: [...ids] };
   }
 
+  // Puts changed copies in the place of elements with the same ids. Unlike with
+  // update(), a shape can become one of another type.
+  function put(doc, elements) {
+    const given = new Map(elements.map((element) => [element.id, element]));
+    const wanted = known(doc, given.keys());
+    const swap = (old) => {
+      if (!wanted.has(old.id)) return old;
+      const { id, type, children, ...properties } = given.get(old.id);
+      const next = make(ELEMENTS, type, properties, id);
+      if (type === 'group') next.children = children;
+      return next;
+    };
+    const next = withTree(doc, (siblings) => (siblings.some(({ id }) => wanted.has(id)) ? siblings.map(swap) : siblings));
+    return { doc: checkGradients(checkSize(next)), ids: [...wanted] };
+  }
+
   // Moves elements among their siblings: 'forward' and 'back' by one step,
   // 'front' and 'bottom' all the way. Several keep their order.
   function reorder(doc, ids, to) {
@@ -593,6 +625,14 @@ const SvgDoc = (() => {
     const index = doc.gradients.findIndex((gradient) => gradient.id === id);
     if (index < 0) throw new DocError(`There is no gradient ${id}`);
     return index;
+  }
+
+  // Drops the gradients that no element uses.
+  function cleanGradients(doc) {
+    const used = new Set();
+    for (const [{ fill, stroke }] of walk(doc.children)) used.add(fill?.gradient).add(stroke?.gradient);
+    const gradients = doc.gradients.filter(({ id }) => used.has(id));
+    return gradients.length === doc.gradients.length ? doc : { ...doc, gradients };
   }
 
   function updateGradient(doc, id, given) {
@@ -701,11 +741,13 @@ const SvgDoc = (() => {
     createElement,
     createGradient,
     find,
+    pathTo,
     walk,
     checkSize,
     add,
     remove,
     update,
+    put,
     reorder,
     moveTo,
     group,
@@ -713,6 +755,7 @@ const SvgDoc = (() => {
     duplicate,
     setPage,
     addGradient,
+    cleanGradients,
     updateGradient,
     removeGradient,
     validate,

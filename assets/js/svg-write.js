@@ -3,9 +3,10 @@
 // Writes a document as a clean SVG file, or as a project file that keeps
 // everything. Pure: the same document always gives the same text.
 const SvgWrite = (() => {
-  const PROJECT_VERSION = 1;
+  const PROJECT_VERSION = 2; // 1 had texts of one line.
   const MAX_PROJECT_LENGTH = 20 * 1024 * 1024;
   const SHARE_DECIMALS = 3; // Of opacities and gradient offsets, from 0 to 1.
+  const LINE_DECIMALS = 3; // Of line heights.
   const EXTRA_DECIMALS = 3; // More for angles and factors, which act over a distance.
 
   // ===== Numbers and text =====
@@ -29,8 +30,8 @@ const SvgWrite = (() => {
   const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
   const escape = (text) => text.replace(/[&<>"]/g, (char) => ESCAPES[char]);
 
-  // One line, as SVG shows it.
-  const cleanText = (text) => text.replace(FORBIDDEN, '').replace(/[\t\n\r]/g, ' ');
+  // Without what SVG can't show. Only line feeds are left to break lines.
+  const cleanText = (text) => text.replace(FORBIDDEN, '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
 
   const shortColor = (color) => color.replace(/^#(.)\1(.)\2(.)\3$/, '#$1$2$3');
 
@@ -193,25 +194,45 @@ const SvgWrite = (() => {
         return inner.length ? [tag('g', common(element), inner, element.id)] : [];
       }
       if (element.type !== 'text') return [tag(element.type, [...geometry(element), ...look(element), ...common(element)], [], element.id)];
-      const content = cleanText(element.content);
-      return [
-        tag(
-          'text',
-          [
-            ...geometry(element),
-            ['font-family', element.fontFamily],
-            ['font-size', number(element.fontSize)],
-            ['font-weight', Math.round(element.fontWeight), 400],
-            ['font-style', element.fontStyle, 'normal'],
-            ['text-anchor', element.anchor, 'start'],
-            ['xml:space', /^ | $| {2}/.test(content) ? 'preserve' : '', ''],
-            ...look(element),
-            ...common(element),
-          ],
-          content,
-          element.id,
-        ),
-      ];
+      return [writeText(element)];
+    }
+
+    function writeText(given) {
+      const lineHeight = round(given.lineHeight, LINE_DECIMALS);
+      const lines = cleanText(given.content).split('\n');
+      const first = lines.findIndex((line) => line.trim());
+      let element = given;
+      if (first > 0) {
+        // Empty lines on top only move the text down.
+        const y = given.y + first * lineHeight * given.fontSize;
+        element = { ...given, y, transform: SvgGeom.fromMatrix(SvgGeom.matrixOf(given), [given.x, y]) };
+      }
+      const shown = lines.map((line, index) => ({ line, index })).filter(({ line }) => line.trim());
+      let content = shown[0].line;
+      if (shown.length > 1) {
+        content = shown.map(({ line, index }, i) => {
+          // Each says how far it is below the last one with letters.
+          const by = i && round((index - shown[i - 1].index) * lineHeight, LINE_DECIMALS);
+          return tag('tspan', i ? [['x', number(element.x)], ['dy', `${by}em`]] : [], line);
+        });
+      }
+      return tag(
+        'text',
+        [
+          ...geometry(element),
+          ['font-family', element.fontFamily],
+          ['font-size', number(element.fontSize)],
+          ['font-weight', Math.round(element.fontWeight), 400],
+          ['font-style', element.fontStyle, 'normal'],
+          ['text-anchor', element.anchor, 'start'],
+          ['letter-spacing', number(element.letterSpacing), 0],
+          ['xml:space', shown.some(({ line }) => /^ | $| {2}/.test(line)) ? 'preserve' : '', ''],
+          ...look(element),
+          ...common(element),
+        ],
+        content,
+        element.id,
+      );
     }
 
     function writeGradient(gradient) {
@@ -277,15 +298,19 @@ const SvgWrite = (() => {
     );
   }
 
-  // The file in parts: { text, id }, a line each when pretty. The id is that of
-  // the outermost element the part belongs to, or null.
+  // The file in parts: { text, ids }, a line each when pretty. The ids are those
+  // of the elements the part belongs to, the outermost first.
   function toParts(doc, { decimals = 2, pretty = true } = {}) {
     const parts = [];
-    const print = ({ id, name, pairs, inner }, indent, owner) => {
-      const own = owner ?? id;
-      const add = (text) => parts.push({ text: indent + text, id: own });
-      const start = `<${name}${pairs.map(([key, value]) => ` ${key}="${escape(value)}"`).join('')}`;
-      if (typeof inner === 'string') add(`${start}>${escape(inner)}</${name}>`);
+    const startOf = ({ name, pairs }) => `<${name}${pairs.map(([key, value]) => ` ${key}="${escape(value)}"`).join('')}`;
+    // On one line, as space between the lines of a text would be shown.
+    const inline = (one) => `${startOf(one)}>${typeof one.inner === 'string' ? escape(one.inner) : one.inner.map(inline).join('')}</${one.name}>`;
+    const print = (one, indent, owners) => {
+      const { id, name, inner } = one;
+      const own = id ? [...owners, id] : owners;
+      const add = (text) => parts.push({ text: indent + text, ids: own });
+      const start = startOf(one);
+      if (typeof inner === 'string' || name === 'text') add(inline(one));
       else if (!inner.length) add(`${start}/>`);
       else {
         add(`${start}>`);
@@ -293,7 +318,7 @@ const SvgWrite = (() => {
         add(`</${name}>`);
       }
     };
-    print(toTree(doc, { decimals, pretty }), '', null);
+    print(toTree(doc, { decimals, pretty }), '', []);
     return parts;
   }
 
@@ -322,11 +347,28 @@ const SvgWrite = (() => {
     return readProject(project);
   }
 
+  // Texts had one line and no spacing of their own in version 1.
+  function upgradeTexts(elements) {
+    if (!Array.isArray(elements)) return elements;
+    return elements.map((element) => {
+      if (element?.type === 'group') return { ...element, children: upgradeTexts(element.children) };
+      if (element?.type !== 'text' || typeof element.content !== 'string') return element;
+      return { letterSpacing: 0, lineHeight: 1.2, ...element, content: element.content.replace(/[\n\r]/g, ' ') };
+    });
+  }
+
   function readProject(project) {
     if (project?.app !== 'SVGStudio' || !Number.isInteger(project.version)) fail('This is not a project file');
     if (project.version > PROJECT_VERSION) fail('This project was made with a newer version of SVGStudio');
     if (project.version < 1 || Object.keys(project).length !== 3) fail('The project file is damaged');
-    return SvgDoc.validate(project.document);
+    const { document } = project;
+    if (project.version > 1) return SvgDoc.validate(document);
+    let deepest = 0; // Damaged files can be deep enough to run out of memory.
+    for (let list = [document?.children]; list.length && deepest <= SvgDoc.LIMITS.depth; deepest++) {
+      list = list.flatMap((children) => (Array.isArray(children) ? children.filter((one) => one?.type === 'group').map((one) => one.children) : []));
+    }
+    if (deepest > SvgDoc.LIMITS.depth) fail('The project file is damaged');
+    return SvgDoc.validate({ ...document, children: upgradeTexts(document?.children) });
   }
 
   return { toTree, toParts, joinParts, toSvg, projectOf, toProject, readProject, fromProject };

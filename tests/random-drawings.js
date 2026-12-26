@@ -63,12 +63,14 @@ function drawings({ SvgDoc }, seed) {
     text: () => ({
       x: place(),
       y: place(),
-      content: pick(['Hello', ' two  spaces ', '<b>&amp;"\'', 'Zoë 😀', 'a\nb\t', ']]>', '', '  ', '\u0001x', 'ünï', '-->']),
+      content: pick(['Hello', ' two  spaces ', '<b>&amp;"\'', 'Zoë 😀', 'a\nb\t', ']]>', '', '  ', '\u0001x', 'ünï', '-->', 'one\ntwo', '\n a\n\nb \n\n\nc\n', 'x\r\ny']),
       fontFamily: pick(['sans-serif', '"Open Sans", serif', "'A B'", 'Ünicode']),
       fontSize: size(),
       fontWeight: pick([400, 700, 350]),
       fontStyle: pick(['normal', 'italic', 'oblique']),
       anchor: pick(['start', 'middle', 'end']),
+      letterSpacing: pick([0, 0, between(-2, 5)]),
+      lineHeight: pick([1.2, 1.2, 0, 1, between(0.5, 3)]),
     }),
   };
 

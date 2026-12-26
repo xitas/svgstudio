@@ -101,7 +101,7 @@ test('escapes text and keeps its spaces', () => {
   const text = (content) => line(createElement('text', { content })).replace(/ font-\w+="[^"]*"/g, '');
   assert.equal(text('<b> & "x" \u0000\ud800'), '<text xml:space="preserve">&lt;b&gt; &amp; &quot;x&quot; </text>');
   assert.equal(text('a  b'), '<text xml:space="preserve">a  b</text>');
-  assert.equal(text('a\nb'), '<text>a b</text>');
+  assert.equal(text('a\nb'), '<text><tspan>a</tspan><tspan x="0" dy="1.2em">b</tspan></text>');
   assert.match(line(createElement('text', { content: 'a', fontFamily: '"Open Sans", serif' })), /font-family="&quot;Open Sans&quot;, serif"/);
 });
 
@@ -140,6 +140,16 @@ test('a project file keeps everything', () => {
   assert.deepEqual(SvgWrite.fromProject(SvgWrite.toProject(doc)), doc);
 });
 
+test('opens project files from before texts had lines', () => {
+  const project = JSON.parse(SvgWrite.toProject(sampleProject()));
+  const text = project.document.children[1];
+  project.version = 1;
+  delete text.letterSpacing;
+  delete text.lineHeight;
+  const [, opened] = SvgWrite.fromProject(JSON.stringify(project)).children;
+  assert.deepEqual([opened.content, opened.letterSpacing, opened.lineHeight], [' a <b> ', 0, 1.2], 'line breaks were shown as spaces');
+});
+
 test('refuses project files that are not exactly right', () => {
   const load = (change) => {
     const project = JSON.parse(SvgWrite.toProject(sampleProject()));
@@ -149,7 +159,7 @@ test('refuses project files that are not exactly right', () => {
   assert.doesNotThrow(load(() => {}));
   for (const [change, reason] of [
     [(p) => (p.app = 'Other'), /not a project file/],
-    [(p) => (p.version = 2), /newer version/],
+    [(p) => (p.version = 3), /newer version/],
     [(p) => (p.version = 0), /damaged/],
     [(p) => (p.extra = 1), /damaged/],
     [(p) => delete p.document, /damaged/],
