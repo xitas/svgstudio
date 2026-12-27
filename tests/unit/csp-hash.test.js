@@ -49,7 +49,7 @@ test('index.html has the required policy with current hashes', () => {
     "object-src 'none'",
     "base-uri 'none'",
     "frame-src 'none'",
-    "worker-src 'self' blob:",
+    "worker-src 'self'",
     "manifest-src 'self'",
   ]);
   assert.match(html, /<meta name="referrer" content="no-referrer">/);

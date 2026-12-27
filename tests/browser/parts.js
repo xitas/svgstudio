@@ -24,6 +24,8 @@ function parts(page) {
     code: page.locator('#code'),
     announced: page.locator('#announce'),
     choose: (group, name) => pick(page.locator('#shape-panel').getByRole(group === null ? 'radiogroup' : 'group', { name: group ?? 'Kind of shape' }).getByRole('radio', { name, exact: true })),
+    // Once the last drawing was looked for. Before that no button works.
+    ready: () => expect(page.getByRole('button', { name: 'Add rectangle' })).toBeVisible(),
     example: () => page.getByRole('button', { name: 'Try an example' }).click(),
     // Where a point of a drawing in full size is on the screen.
     async at(x, y) {
@@ -62,7 +64,7 @@ async function checkSizes(page) {
         if (!node.checkVisibility()) continue;
         const { width, height } = node.getBoundingClientRect();
         const isField = node.matches('input, select, textarea');
-        if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.type !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
+        if (width < 43.99 || height < 43.99 || (isField && parseFloat(getComputedStyle(node).fontSize) < 16 && node.getAttribute('type') !== 'color')) small.push(`${node.outerHTML.slice(0, 90)} ${width}x${height}`);
       }
     }
     document.adoptedStyleSheets = [];
