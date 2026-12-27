@@ -20,5 +20,6 @@ test('the browser jobs use the image of the installed Playwright version', () =>
 test('the jobs keep the names that merging requires', () => {
   assert.match(workflow, /^    name: unit$/m);
   assert.match(workflow, /^    name: browser-\$\{\{ matrix\.browser \}\}$/m);
-  assert.match(workflow, /^        browser: \[chromium, firefox\]$/m);
+  assert.match(workflow, /^        browser: \[chromium, firefox, webkit\]$/m);
+  assert.match(workflow, /^ {8}run: npm run test:a11y$/m);
 });

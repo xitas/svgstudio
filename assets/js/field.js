@@ -69,16 +69,23 @@ const Field = (() => {
       input.setAttribute('aria-invalid', String(Boolean(text)));
     }
 
-    function take() {
+    // #ff88 is a color with some transparency, but also the start of #ff8800. So
+    // it only gets its transparency when the person is done.
+    const isUnfinished = () => kind === 'paint' && /^#[\da-f]{4}$/i.test(input.value.trim());
+
+    function take({ isDone = false } = {}) {
       const { value, opacity, problem: found = '' } = ShapeForm.parse(key, input.value);
       setProblem(found);
       if (found) return;
       shown = value;
-      onInput(value, opacity);
+      onInput(value, isDone || !isUnfinished() ? opacity : undefined);
     }
 
-    input.addEventListener(choices ? 'change' : 'input', take);
-    input.addEventListener('change', () => onEnd());
+    input.addEventListener(choices ? 'change' : 'input', () => take());
+    input.addEventListener('change', () => {
+      if (isUnfinished()) take({ isDone: true });
+      onEnd();
+    });
     if (kind === 'number' && !choices) {
       input.addEventListener('keydown', (event) => {
         const direction = { ArrowUp: 1, ArrowDown: -1 }[event.key];
@@ -172,7 +179,7 @@ const Field = (() => {
 
     const text = plain(key, { onInput: take, onEnd });
     text.labelNode.textContent = SHORT[key] ?? label;
-    const picker = make('input', { type: 'color', 'aria-label': `${label} color`, 'data-field': `${key}Picker` });
+    const picker = make('input', { type: 'color', 'aria-label': `Choose the ${label.toLowerCase().replace(/ color$/, '')} color`, 'data-field': `${key}Picker` });
     picker.addEventListener('input', () => text.take(picker.value));
     picker.addEventListener('change', () => onEnd());
     const kinds = segmented(`Kind of ${label.toLowerCase()}`, Object.fromEntries(paints.map((one) => [one, KINDS[one]])), choose);

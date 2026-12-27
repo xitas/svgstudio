@@ -335,5 +335,5 @@ const Library = (() => {
     return saved.rev === known.rev ? 'nothing' : 'conflict';
   }
 
-  return { OLD_KEY, MAX_FILE, MAX_SIZE, MAX_DRAWINGS, MAX_NAME, FULL, BLOCKED, TOO_BIG, FILE_TOO_BIG, isName, docOf, parseFile, create, search, compare, isAtRisk };
+  return { OLD_KEY, MAX_FILE, MAX_SIZE, MAX_NAME, FULL, BLOCKED, TOO_BIG, FILE_TOO_BIG, isName, parseFile, create, search, compare, isAtRisk };
 })();

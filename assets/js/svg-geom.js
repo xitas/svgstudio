@@ -713,7 +713,6 @@ const SvgGeom = (() => {
     pivot,
     matrixOf,
     parsePath,
-    toPath,
     trace,
     arcToCurves,
     localBounds,

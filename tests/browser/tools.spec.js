@@ -259,9 +259,10 @@ test('gradients are changed on the bar and on the shape', async ({ page }) => {
 
 test('arranges, groups and works inside a group', async ({ page }) => {
   await page.goto('');
-  const { drawing, chips, chip, button, at, drag, field } = parts(page);
+  const { drawing, chips, chip, button, at, drag, field, ready } = parts(page);
   const importing = (body) =>
     page.locator('#import-file').setInputFiles({ name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360">${body}</svg>`) });
+  await ready();
   await importing('<rect x="20" y="20" width="60" height="40"/><circle cx="180" cy="120" r="20"/><rect x="360" y="200" width="80" height="60"/>');
   const [first, last] = [drawing('rect').first(), drawing('rect').last()];
   const circle = drawing('circle');

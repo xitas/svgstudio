@@ -621,38 +621,12 @@ const SvgDoc = (() => {
     return { doc: checkSize({ ...doc, gradients: [...doc.gradients, { ...gradient, id }], nextId: doc.nextId + 1 }), ids: [id] };
   }
 
-  function gradientIndex(doc, id) {
-    const index = doc.gradients.findIndex((gradient) => gradient.id === id);
-    if (index < 0) throw new DocError(`There is no gradient ${id}`);
-    return index;
-  }
-
   // Drops the gradients that no element uses.
   function cleanGradients(doc) {
     const used = new Set();
     for (const [{ fill, stroke }] of walk(doc.children)) used.add(fill?.gradient).add(stroke?.gradient);
     const gradients = doc.gradients.filter(({ id }) => used.has(id));
     return gradients.length === doc.gradients.length ? doc : { ...doc, gradients };
-  }
-
-  function updateGradient(doc, id, given) {
-    const index = gradientIndex(doc, id);
-    const { id: _, type, ...old } = doc.gradients[index];
-    return { doc: checkSize({ ...doc, gradients: doc.gradients.with(index, createGradient(type, { ...old, ...given }, id)) }), ids: [id] };
-  }
-
-  // Elements that used the gradient get its first color.
-  function removeGradient(doc, id) {
-    const index = gradientIndex(doc, id);
-    const [first] = doc.gradients[index].stops;
-    const swap = (element) => {
-      const next = { ...element };
-      for (const key of ['fill', 'stroke']) if (next[key]?.gradient === id) next[key] = first.color;
-      return next;
-    };
-    const uses = ({ fill, stroke }) => fill?.gradient === id || stroke?.gradient === id;
-    const next = withTree(doc, (siblings) => (siblings.some(uses) ? siblings.map((element) => (uses(element) ? swap(element) : element)) : siblings));
-    return { doc: { ...next, gradients: doc.gradients.toSpliced(index, 1) }, ids: [] };
   }
 
   // ===== Loading =====
@@ -732,7 +706,6 @@ const SvgDoc = (() => {
 
   return {
     LIMITS,
-    MAX_HISTORY,
     NO_TRANSFORM,
     DocError,
     parseColor,
@@ -756,8 +729,6 @@ const SvgDoc = (() => {
     setPage,
     addGradient,
     cleanGradients,
-    updateGradient,
-    removeGradient,
     validate,
     startHistory,
     commit,

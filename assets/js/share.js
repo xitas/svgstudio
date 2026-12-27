@@ -118,5 +118,5 @@ const Share = (() => {
     return data === null || link.length > MAX_LINK ? null : link;
   }
 
-  return { PUBLIC_URL, MAX_LINK, MAX_JSON, DAMAGED, encode, decode, fromHash, create };
+  return { PUBLIC_URL, MAX_LINK, DAMAGED, decode, fromHash, create };
 })();

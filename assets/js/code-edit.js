@@ -53,7 +53,9 @@ const CodeEdit = (() => {
         return { ...(isOwnSame ? old : element), ...kept, id: element.id, children };
       }
       if (!isSame) return { ...element, ...kept };
-      const paint = (key) => (element[key].gradient ? element[key] : old[key]);
+      // Gradients have new ids. One that the code doesn't show, as the fill of a line
+      // draws nothing, is gone.
+      const paint = (key) => (element[key].gradient || old[key].gradient ? element[key] : old[key]);
       return { ...old, ...kept, id: element.id, fill: paint('fill'), stroke: paint('stroke') };
     });
   }
