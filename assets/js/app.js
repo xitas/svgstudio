@@ -153,9 +153,6 @@
     code.apply();
     save({ isLeaving: true });
   };
-  // Leaving the tab in any way doesn't wait for the pause.
-  window.addEventListener('pagehide', saveNow);
-  document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 
   // Asks the browser not to delete the drawings when the device runs out of space.
   // Some browsers ask the person, so only once, and when there is something to keep.
@@ -182,15 +179,6 @@
   function showSettings() {
     const options = codeOptions();
     for (const field of settingFields) field.value = String(options[field.dataset.setting]);
-  }
-  for (const field of settingFields) {
-    field.addEventListener('change', () => {
-      Settings.set(field.dataset.setting, JSON.parse(field.value));
-      showSettings();
-      preview.render();
-      code.render();
-      exporting.render();
-    });
   }
 
   function showTheme() {
@@ -252,6 +240,21 @@
     onChange: showUnsaved,
     notify,
   });
+
+  // Not before the parts are there, as the page can be left while it starts.
+  // Leaving the tab in any way doesn't wait for the pause.
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => document.hidden && saveNow());
+
+  for (const field of settingFields) {
+    field.addEventListener('change', () => {
+      Settings.set(field.dataset.setting, JSON.parse(field.value));
+      showSettings();
+      preview.render();
+      code.render();
+      exporting.render();
+    });
+  }
 
   function showUnsaved() {
     const isUnsaved = drawings.isChanged();
@@ -502,7 +505,10 @@
     $('more').setAttribute('aria-expanded', String(isOpen));
     $('new-confirm').hidden = true;
   }
-  $('more').addEventListener('click', () => openMenu($('more-menu').hidden));
+  $('more').addEventListener('click', () => {
+    openMenu($('more-menu').hidden);
+    $('more').focus(); // Safari doesn't focus a clicked button, and Escape needs it.
+  });
   document.addEventListener('pointerdown', (event) => {
     if (!$('more-holder').contains(event.target)) openMenu(false);
   });
@@ -537,8 +543,10 @@
   // ===== Dialogs =====
 
   for (const node of document.querySelectorAll('dialog [data-close]')) node.addEventListener('click', () => node.closest('dialog').close());
+  // The item that was pressed is hidden by then, so the focus comes back to the button.
   const openDialog = (open) => () => {
     openMenu(false);
+    $('more').focus();
     open();
   };
   $('drawings').addEventListener('click', drawings.open);
@@ -646,8 +654,8 @@
   }
   $('menu-share').addEventListener('click', async () => {
     openMenu(false);
+    $('more').focus();
     await openShare();
-    if (!$('share-dialog').open) $('more').focus();
   });
   $('share-copy').addEventListener('click', async ({ currentTarget }) => {
     Dom.flash(currentTarget, (await Dom.copy(shareLink)) ? 'Copied' : 'Copying failed');

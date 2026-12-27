@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEditor } = require('./helpers.js');
 
-const { CodeEdit, Editor, Example, SvgDoc, SvgWrite } = loadEditor('CodeEdit');
+const { CodeEdit, Editor, Example, SvgDoc, SvgRead, SvgWrite } = loadEditor('CodeEdit');
 
 const OPTIONS = { decimals: 0 };
 
@@ -50,6 +50,13 @@ test('shapes can be removed, added, moved and named', () => {
   assert.deepEqual(names(next), ['Title', 'Sun', 'Ring', 'Star', 'Ribbon']);
   const { doc: named } = CodeEdit.read(code.replace('<text', '<text id="Words"'), doc, OPTIONS);
   assert.deepEqual(names(named).at(-1), 'Words');
+});
+
+test('a gradient that a line can’t show leaves no trace', () => {
+  const { doc } = SvgRead.read('<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="a"><stop/></linearGradient><g fill="url(#a)"><line x2="5" stroke="red"/><rect width="3" height="3"/></g></svg>');
+  const { doc: next } = CodeEdit.read(CodeEdit.write(doc, OPTIONS).replaceAll('url(#g1)', '#f00'), doc, OPTIONS);
+  assert.deepEqual(next.gradients, []);
+  assert.deepEqual(SvgDoc.validate(next), next);
 });
 
 test('groups and gradients stay as they are', () => {
