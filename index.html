@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
   <!-- Written by tools/sw-version.js. -->
-  <meta name="svgstudio-version" content="5b79f8efbc64">
+  <meta name="svgstudio-version" content="2f21e9052b75">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>SVGStudio</title>
@@ -18,6 +18,43 @@
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="assets/css/tokens.css">
   <link rel="stylesheet" href="assets/css/style.css">
+  <!-- Fetches all scripts at once. They still run in order, at the end of the page. -->
+  <link rel="preload" as="script" href="assets/js/svg-geom.js">
+  <link rel="preload" as="script" href="assets/js/svg-doc.js">
+  <link rel="preload" as="script" href="assets/js/svg-write.js">
+  <link rel="preload" as="script" href="assets/js/xml.js">
+  <link rel="preload" as="script" href="assets/js/svg-css.js">
+  <link rel="preload" as="script" href="assets/js/svg-read.js">
+  <link rel="preload" as="script" href="assets/js/moves.js">
+  <link rel="preload" as="script" href="assets/js/resize.js">
+  <link rel="preload" as="script" href="assets/js/arrange.js">
+  <link rel="preload" as="script" href="assets/js/path-edit.js">
+  <link rel="preload" as="script" href="assets/js/gradients.js">
+  <link rel="preload" as="script" href="assets/js/shape-form.js">
+  <link rel="preload" as="script" href="assets/js/editor.js">
+  <link rel="preload" as="script" href="assets/js/example.js">
+  <link rel="preload" as="script" href="assets/js/svg-export.js">
+  <link rel="preload" as="script" href="assets/js/code-edit.js">
+  <link rel="preload" as="script" href="assets/js/store.js">
+  <link rel="preload" as="script" href="assets/js/work.js">
+  <link rel="preload" as="script" href="assets/js/library.js">
+  <link rel="preload" as="script" href="assets/js/share.js">
+  <link rel="preload" as="script" href="assets/js/dom.js">
+  <link rel="preload" as="script" href="assets/js/select-tool.js">
+  <link rel="preload" as="script" href="assets/js/path-tool.js">
+  <link rel="preload" as="script" href="assets/js/gradient-tool.js">
+  <link rel="preload" as="script" href="assets/js/preview.js">
+  <link rel="preload" as="script" href="assets/js/field.js">
+  <link rel="preload" as="script" href="assets/js/gradient-editor.js">
+  <link rel="preload" as="script" href="assets/js/arrange-bar.js">
+  <link rel="preload" as="script" href="assets/js/shape-panel.js">
+  <link rel="preload" as="script" href="assets/js/shapes-row.js">
+  <link rel="preload" as="script" href="assets/js/code-panel.js">
+  <link rel="preload" as="script" href="assets/js/export-dialog.js">
+  <link rel="preload" as="script" href="assets/js/library-panel.js">
+  <link rel="preload" as="script" href="assets/js/shortcuts.js">
+  <link rel="preload" as="script" href="assets/js/pwa.js">
+  <link rel="preload" as="script" href="assets/js/app.js">
   <!-- Loaded before the body so the saved theme applies before first paint. -->
   <script src="assets/js/settings.js"></script>
   <script src="assets/js/theme.js"></script>

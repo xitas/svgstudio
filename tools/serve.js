@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const ROOT = path.join(__dirname, '..');
 const BASE = '/svgstudio/';
@@ -65,7 +66,9 @@ function resolve(root, rawPath) {
   }
 }
 
-function createServer(root = ROOT) {
+// With `likePages`, files are compressed and may be cached for a while, as on
+// GitHub Pages, for measuring how long the page takes to load.
+function createServer(root = ROOT, { likePages = false } = {}) {
   return http.createServer((request, response) => {
     const send = (status, headers = {}) => {
       response.writeHead(status, {
@@ -95,11 +98,15 @@ function createServer(root = ROOT) {
         response.end('500\n');
         return;
       }
+      const compress = likePages && !file.endsWith('.png');
+      const content = compress ? zlib.gzipSync(body) : body;
       send(200, {
-        'Content-Length': body.length,
+        'Content-Length': content.length,
         'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+        ...(likePages && { 'Cache-Control': 'max-age=600' }),
+        ...(compress && { 'Content-Encoding': 'gzip' }),
       });
-      response.end(request.method === 'HEAD' ? undefined : body);
+      response.end(request.method === 'HEAD' ? undefined : content);
     });
   });
 }

@@ -40,16 +40,22 @@ const Dom = (() => {
   // Makes `nodes` the children of a parent, touching only what differs, so that
   // the others keep their focus and scroll position.
   function sync(parent, nodes) {
+    const kept = new Set(nodes);
     let at = parent.firstChild;
+    // First out with an old node, or all that follow it would have to move.
+    const skipOld = () => {
+      while (at && !kept.has(at)) {
+        const next = at.nextSibling;
+        at.remove();
+        at = next;
+      }
+    };
     for (const node of nodes) {
+      skipOld();
       if (node === at) at = at.nextSibling;
       else parent.insertBefore(node, at);
     }
-    while (at) {
-      const next = at.nextSibling;
-      at.remove();
-      at = next;
-    }
+    skipOld();
   }
 
   // Read out by screen readers. The same text twice needs a change between.
