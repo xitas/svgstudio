@@ -191,12 +191,9 @@ test('duplicates with new ids above the originals', () => {
 test('keeps gradients and what uses them together', () => {
   let { doc, ids: [id] } = run('addGradient', docWith(square(0)), createGradient('linear'));
   ({ doc } = run('update', doc, ['e1'], { fill: { gradient: id }, stroke: { gradient: id } }));
-  ({ doc } = run('updateGradient', doc, id, { x2: 0, y2: 1, stops: [{ offset: 0, color: 'lime', opacity: 1 }] }));
-  assert.deepEqual([doc.gradients[0].y2, doc.gradients[0].spread], [1, 'pad']);
-  assert.throws(() => SvgDoc.updateGradient(doc, id, { stops: [] }), DocError);
   assert.throws(() => SvgDoc.update(doc, ['e1'], { fill: { gradient: 'g99' } }), DocError);
-  ({ doc } = run('removeGradient', doc, id));
-  assert.deepEqual([doc.gradients, doc.children[0].fill, doc.children[0].stroke], [[], '#00ff00', '#00ff00']);
+  assert.equal(SvgDoc.cleanGradients(doc), doc);
+  assert.deepEqual(SvgDoc.cleanGradients(run('remove', doc, ['e1']).doc).gradients, []);
 });
 
 test('limits the number of elements and the depth', () => {

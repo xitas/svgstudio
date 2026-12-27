@@ -38,5 +38,5 @@ const SvgExport = (() => {
     return `${/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(clean) ? `${clean}_` : clean || 'drawing'}.${ending}`;
   }
 
-  return { MAX_SIDE, toSvg, pictureSize, toPictureSvg, toDataUri, fileName };
+  return { toSvg, pictureSize, toPictureSvg, toDataUri, fileName };
 })();
