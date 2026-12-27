@@ -41,6 +41,7 @@ async function saveNew(page) {
 test('exports SVG and PNG files, and copies them', async ({ page, context }) => {
   await catchCopies(context);
   await page.goto('');
+  await parts(page).ready();
   await importSvg(page, 'My: flag.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="50" height="50" fill="#ff0000"/><circle cx="75" cy="25" r="10.123" fill="#0000ff"/></svg>');
   const { button, chips } = parts(page);
   await expect(chips).toHaveCount(2);
@@ -94,7 +95,7 @@ test('exports SVG and PNG files, and copies them', async ({ page, context }) => 
   const look = (bytes) =>
     page.evaluate(async (data) => {
       const bitmap = await createImageBitmap(new Blob([new Uint8Array(data)], { type: 'image/png' }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d');
       canvas.drawImage(bitmap, 0, 0);
       const at = (x, y) => [...canvas.getImageData(x * bitmap.width, y * bitmap.height, 1, 1).data];
       return { size: [bitmap.width, bitmap.height], left: at(0.25, 0.5), right: at(0.75, 0.5), corner: at(0.98, 0.95) };

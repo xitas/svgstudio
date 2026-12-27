@@ -40,6 +40,17 @@ test('adds every kind of shape, edits it live and undoes it', async ({ page }) =
     await expect(text).toHaveAttribute('fill', '#f00');
     await button('Undo').click();
     await expect(field('Fill')).toHaveValue('#4a86c5');
+    // On the way to six digits, four of them are a color with transparency.
+    await field('Fill').fill('');
+    await field('Fill').pressSequentially('#ff8800');
+    await expect(text).toHaveAttribute('fill', '#f80');
+    await expect(field('Fill opacity %')).toHaveValue('100');
+    await field('Fill').fill('');
+    await field('Fill').pressSequentially('#ff88');
+    await field('Fill').press('Enter');
+    await expect(field('Fill opacity %')).toHaveValue('53.333');
+    await button('Undo').click();
+    await expect(field('Fill')).toHaveValue('#4a86c5');
     await button('Undo').click();
     await expect(text).toHaveAttribute('font-size', '48');
     await button('Undo').click();
@@ -182,7 +193,7 @@ test('the chips reorder, hide, lock, rename and delete', async ({ page }) => {
   await choose('Badge', 'To front');
   await expectOrder('Ring', 'Star', 'Ribbon', 'Title', 'Badge');
   await expect(drawing('> *').last()).toHaveAttribute('r', '150');
-  await chip('Badge').click();
+  await chip('Badge').press('Enter');
   await page.keyboard.press(`${CONTROL}+Shift+BracketLeft`);
   await expectOrder('Badge', 'Ring', 'Star', 'Ribbon', 'Title');
   await expect(chip('Badge')).toBeFocused();
@@ -276,10 +287,11 @@ test('the code follows the drawing, and is copied and downloaded', async ({ page
 
 test('imports, saves on the device and starts anew', async ({ page }) => {
   await page.goto('');
-  const { chips, drawing, button, example, chip, field } = parts(page);
+  const { chips, drawing, button, ready, example, chip, field } = parts(page);
   const importFile = (name, text) => page.locator('#import-file').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(text) });
   const notice = page.getByRole('alert');
 
+  await ready();
   await importFile('teal.svg', SKIPPING);
   await expect(notice).toContainText('Skipped: 1 image, 1 script');
   await expect(chips).toHaveText(['Rectangle']);
