@@ -45,3 +45,11 @@ test('every script at the end of the page is loaded ahead, in the same order', (
   // The service worker loads this one.
   assert.deepEqual(all.sort(), scripts.filter((name) => name !== 'assets/js/sw-core.js').sort());
 });
+
+test('the version is the same everywhere', () => {
+  const { version } = JSON.parse(read('package.json'));
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(JSON.parse(read('package-lock.json')).version, version);
+  assert.ok(html.includes(`<p class="note" id="app-version">SVGStudio ${version}</p>`));
+  assert.equal(read('CHANGELOG.md').match(/^## (\S+)/m)[1], version);
+});
